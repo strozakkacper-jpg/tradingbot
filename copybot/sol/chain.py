@@ -171,7 +171,16 @@ class Rpc:
         fut = asyncio.ensure_future(self._token_accounts(owner))
         fut.add_done_callback(lambda f: f.cancelled() or f.exception())
         self._accs[owner] = (time.monotonic(), fut)
-        return dict(await asyncio.shield(fut))
+        good = self.__dict__.setdefault("_accs_good", {})
+        try:
+            res = dict(await asyncio.shield(fut))
+        except ChainError:
+            last = good.get(owner)
+            if last and time.monotonic() - last[0] < 600:
+                return dict(last[1])  # węzeł chwilowo nie odpowiada – ostatnia znana lista (do 10 min)
+            raise
+        good[owner] = (time.monotonic(), res)
+        return res
 
     async def _token_accounts(self, owner: str) -> dict[str, tuple[int, int]]:
         out: dict[str, tuple[int, int]] = {}
