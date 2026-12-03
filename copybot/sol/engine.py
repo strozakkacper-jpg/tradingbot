@@ -259,6 +259,16 @@ class SolEngine:
     def leaders_for(self, wallet: str) -> list:
         return self.db._q("SELECT * FROM leaders WHERE source = 'sol' AND status = 'active' AND wallet = ?", (wallet,))
 
+    def followed_wallets(self) -> set[str]:
+        """Portfele, które ktoś naprawdę kopiuje / obserwuje (bez samego laboratorium) – pamięć 30 s."""
+        at, ws = self.__dict__.get("_followed", (0.0, set()))
+        if time.monotonic() - at > 30:
+            ws = {r["wallet"] for r in self.db._q(
+                """SELECT DISTINCT l.wallet FROM leaders l JOIN follows f ON f.leader_id = l.id
+                   WHERE l.source = 'sol' AND l.status = 'active' AND l.wallet IS NOT NULL""")}
+            self._followed = (time.monotonic(), ws)
+        return ws
+
     def watched_wallets(self) -> set[str]:
         # tylko portfele, które ktoś kopiuje albo obserwuje (+ 🧪 laboratorium) – każdy nasłuchiwany portfel to
         # zapytania do RPC i Jupitera
@@ -997,7 +1007,7 @@ class SolEngine:
         None = ta droga nie pasuje (token już na giełdzie, brak danych) – engine użyje zwykłej drogi."""
         from . import fastswap as F
         try:
-            c = await asyncio.wait_for(F.curve(self.rpc, mint), 2)
+            c = await asyncio.wait_for(F.curve(self.rpc, mint, background=bool(isinstance(u, dict) and u.get("lab"))), 3)
         except Exception:  # noqa: BLE001
             return None
         if not c or c["complete"]:

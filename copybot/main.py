@@ -76,6 +76,7 @@ async def post_init(app: Application):
         sol_watcher = SolWatcher(cfg.sol_ws, cfg.sol_ws_enhanced, rpc, session, svc.sol.watched_wallets,
                                  svc.sol.on_swap)
         svc.sol.watcher = sol_watcher
+        sol_watcher.is_followed = lambda w: w in svc.sol.followed_wallets()
         svc.sol.pump = PumpPortal(session)
         svc.sol.raptor = Raptor(session)
         svc.sol.jito = Jito(cfg.jito_url, session) if cfg.jito_url else None

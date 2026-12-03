@@ -93,7 +93,18 @@ class Rpc:
         except Exception:  # noqa: BLE001
             self._mark_degraded()
 
-    async def call(self, method: str, params: list | None = None):
+    async def call(self, method: str, params: list | None = None, background: bool = False):
+        """background=True (🧪 laboratorium i inne zapytania „w tle”): najpierw darmowe zapasowe węzły, żeby limit
+        głównego (Helius) został dla prawdziwych kopii; główny tylko, gdy żaden zapasowy nie odpowie."""
+        if background and self.fallbacks:
+            for url in list(self.fallbacks):
+                try:
+                    return await self._call(method, params, url, attempts=1)
+                except ChainError as e:
+                    if "limit zapytań RPC" not in str(e) and "brak połączenia z RPC" not in str(e):
+                        raise
+            if self.degraded:
+                raise ChainError(f"{method}: limit zapytań RPC (429) – zapasowe zajęte")
         if self.degraded_since and not self.degraded:
             # okno minęło: sprawdzamy główny w tle, a to zapytanie i tak idzie zapasowym (bez 5 s czekania)
             self.degraded_until = time.monotonic() + 60
@@ -257,9 +268,10 @@ class Rpc:
                 return 0
             raise
 
-    async def transaction(self, sig: str) -> dict | None:
+    async def transaction(self, sig: str, background: bool = False) -> dict | None:
         return await self.call("getTransaction", [sig, {"encoding": "jsonParsed", "commitment": "confirmed",
-                                                        "maxSupportedTransactionVersion": TX_VERSION}])
+                                                        "maxSupportedTransactionVersion": TX_VERSION}],
+                               background=background)
 
     async def send(self, tx_bytes: bytes) -> str:
         # skipPreflight: bez symulacji po stronie RPC – oszczędza ~100–300 ms

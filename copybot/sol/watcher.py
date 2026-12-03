@@ -56,6 +56,7 @@ class SolWatcher:
                  get_wallets: Callable[[], set[str]], on_swap: OnSwap):
         self.ws_url, self.enhanced_url, self.rpc, self.session = ws_url, enhanced_url, rpc, session
         self.get_wallets, self.on_swap = get_wallets, on_swap
+        self.is_followed: Callable[[str], bool] = lambda w: True  # main podpina: czy ktoś go naprawdę kopiuje
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         self.mode = "start"  # enhanced | logs
         self.connected = False
@@ -266,7 +267,8 @@ class SolWatcher:
                 if delay:
                     await asyncio.sleep(delay)
                 try:
-                    tx = await self.rpc.transaction(sig)
+                    # portfel tylko z 🧪 laboratorium → zapytanie przez darmowe węzły (limit Helius dla prawdziwych kopii)
+                    tx = await self.rpc.transaction(sig, background=not self.is_followed(wallet))
                 except Exception as e:  # noqa: BLE001
                     log.debug("getTransaction %s: %s", sig, e)
                 if tx:

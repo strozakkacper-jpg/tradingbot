@@ -2390,3 +2390,35 @@ def test_rpc_rotates_through_fallbacks():
         asyncio.run(scenario())
     finally:
         C.asyncio.sleep = orig
+
+
+def test_background_queries_use_free_nodes_first():
+    from copybot.sol.chain import Rpc
+
+    class Resp:
+        def __init__(self, status, data=None):
+            self.status, self._d = status, data
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def json(self, content_type=None):
+            return self._d
+
+    calls = []
+
+    class Sess:
+        def post(self, url, json=None):
+            calls.append(url)
+            return Resp(200, {"result": {"slot": 1}})
+
+    async def scenario():
+        r = Rpc("https://mainnet.helius-rpc.com/?api-key=x", Sess(), 0)
+        r.fallbacks, r.fallback = ["https://free.example"], "https://free.example"
+        await r.transaction("sig", background=True)     # 🧪 laboratorium → darmowy węzeł
+        await r.transaction("sig")                      # prawdziwa kopia → Helius
+        assert calls == ["https://free.example", "https://mainnet.helius-rpc.com/?api-key=x"]
+    asyncio.run(scenario())

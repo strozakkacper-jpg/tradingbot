@@ -99,9 +99,11 @@ def _swap_accounts(tpl: dict, me: str) -> list[AccountMeta] | None:
     return out
 
 
-async def curve(rpc, mint: str) -> dict | None:
+async def curve(rpc, mint: str, background: bool = False) -> dict | None:
     """Stan krzywej: rezerwy wirtualne i rzeczywiste, czy zakończona (token przeszedł na giełdę)."""
-    res = await rpc.call("getAccountInfo", [str(bonding_curve(mint)), {"encoding": "base64", "commitment": "processed"}])
+    params = [str(bonding_curve(mint)), {"encoding": "base64", "commitment": "processed"}]
+    res = await (rpc.call("getAccountInfo", params, background=True) if background else
+                 rpc.call("getAccountInfo", params))
     v = (res or {}).get("value")
     if not v:
         return None
