@@ -2265,7 +2265,7 @@ def test_rpc_and_watcher_fallback_when_helius_refuses(tmp_path):
             return Resp(429) if "helius" in url else Resp(200, {"result": {"value": 7}})
 
     r = Rpc("https://mainnet.helius-rpc.com/?api-key=x", Sess(), 0)
-    r.fallback = "https://public.example"
+    r.fallbacks, r.fallback = ["https://public.example"], "https://public.example"
     import copybot.sol.chain as C
     orig = C.asyncio.sleep
 
@@ -2319,7 +2319,7 @@ def test_rpc_probe_in_background_and_escalating_window():
 
     async def scenario():
         r = Rpc("https://mainnet.helius-rpc.com/?api-key=x", Sess(), 0)
-        r.fallback = "https://public.example"
+        r.fallbacks, r.fallback = ["https://public.example"], "https://public.example"
         assert await r.balance("x") == 5 and r.degraded and r.degraded_streak == 1
         r.degraded_until = 0  # okno minęło
         calls.clear()
@@ -2346,3 +2346,47 @@ def test_fix_dec3_caps_demo_buys_and_rotates_flippers(tmp_path, monkeypatch):
     asyncio.run(AP.fix_dec3_once(SimpleNamespace(application=ctx.application)))
     u = s.db.get_user(OWNER)
     assert u["sol_max"] == 0.2 and u["sol_reserve_pct"] == 20
+
+
+
+def test_rpc_rotates_through_fallbacks():
+    from copybot.sol.chain import Rpc
+
+    class Resp:
+        def __init__(self, status, data=None):
+            self.status, self._d = status, data
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def json(self, content_type=None):
+            return self._d
+
+    calls = []
+
+    class Sess:
+        def post(self, url, json=None):
+            calls.append(url)
+            return Resp(200, {"result": {"value": 9}}) if "good" in url else Resp(429)
+
+    import copybot.sol.chain as C
+    orig = C.asyncio.sleep
+
+    async def fast(_):
+        return None
+
+    async def scenario():
+        r = Rpc("https://mainnet.helius-rpc.com/?api-key=x", Sess(), 0)
+        r.fallbacks = ["https://bad.example", "https://good.example"]
+        r.fallback = r.fallbacks[0]
+        assert await r.balance("x") == 9 and r.fallback == "https://good.example"   # przeskok na działający
+        calls.clear()
+        assert await r.balance("x") == 9 and calls == ["https://good.example"]       # od razu działający
+    C.asyncio.sleep = fast
+    try:
+        asyncio.run(scenario())
+    finally:
+        C.asyncio.sleep = orig

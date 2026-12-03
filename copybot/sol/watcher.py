@@ -68,7 +68,9 @@ class SolWatcher:
         self.disconnected_at: float | None = None  # kiedy zerwało połączenie – po powrocie nadrabiamy ruchy
         self.backfilled = 0
 
-    FALLBACK_WS = os.getenv("SOL_WS_FALLBACK", "wss://api.mainnet-beta.solana.com")
+    FALLBACK_WS_LIST = [u.strip() for u in os.getenv(
+        "SOL_WS_FALLBACK", "wss://api.mainnet-beta.solana.com,wss://solana-rpc.publicnode.com").split(",") if u.strip()]
+    FALLBACK_WS = FALLBACK_WS_LIST[0] if FALLBACK_WS_LIST else ""
 
     async def run(self):
         backoff = 1
@@ -100,6 +102,11 @@ class SolWatcher:
                                 e.status)
                     continue
                 log.warning("Solana WebSocket (%s): odmowa połączenia %s – ponawiam za %ss", self.mode, e.status, backoff)
+                if self.mode == "zapasowy" and len(self.FALLBACK_WS_LIST) > 1:
+                    # zapasowy też odmawia – następny z listy
+                    self.FALLBACK_WS_LIST.append(self.FALLBACK_WS_LIST.pop(0))
+                    self.FALLBACK_WS = self.FALLBACK_WS_LIST[0]
+                    log.warning("Solana: zapasowy nasłuch → %s", self.FALLBACK_WS.split("//")[-1].split("/")[0])
                 if self.mode != "zapasowy":
                     refused += 1
                     if refused >= 3 and self.FALLBACK_WS and self.FALLBACK_WS != self.ws_url:

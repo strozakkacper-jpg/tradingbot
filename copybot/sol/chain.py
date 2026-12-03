@@ -61,7 +61,11 @@ class Rpc:
         self.auth_error: str | None = None
         # 🛟 zapasowa droga: gdy główny RPC (Helius) odrzuca wszystko (429 – np. wyczerpany limit planu), zapytania
         # idą przez publiczny węzeł Solany, a co jakiś czas sprawdzamy, czy główny wrócił
-        self.fallback = os.getenv("SOL_RPC_FALLBACK", "https://api.mainnet-beta.solana.com")
+        # kilka darmowych węzłów bez klucza – gdy jeden też odmawia (429) albo nie działa, bierzemy następny
+        self.fallbacks = [u.strip() for u in os.getenv(
+            "SOL_RPC_FALLBACK", "https://api.mainnet-beta.solana.com,https://solana-rpc.publicnode.com,"
+                                "https://solana.drpc.org").split(",") if u.strip() and u.strip() != url]
+        self.fallback = self.fallbacks[0] if self.fallbacks else ""
         self.degraded_until = 0.0
         self.degraded_since: float | None = None
         self.degraded_streak = 0          # ile razy z rzędu główny nie wrócił – okno rośnie 5 → 15 → 30 → 60 min
@@ -97,15 +101,35 @@ class Rpc:
                 self._probe = asyncio.ensure_future(self._probe_primary())
         degraded = self.degraded
         try:
-            return await self._call(method, params, self.fallback if degraded else self.url)
+            if degraded:
+                return await self._call(method, params, self.fallback, attempts=2)
+            return await self._call(method, params, self.url)
         except ChainError as e:
-            if "limit zapytań RPC" in str(e):
-                if degraded:
-                    self.fallback_limited_until = time.monotonic() + 300
-                elif self.fallback and self.fallback != self.url:
-                    self._mark_degraded()
-                    return await self._call(method, params, self.fallback)
-            raise
+            if "limit zapytań RPC" not in str(e) and "brak połączenia z RPC" not in str(e):
+                raise
+            if not self.fallbacks:
+                raise
+            if not degraded:
+                self._mark_degraded()
+            # zapasowe po kolei (ten, który właśnie odmówił – na koniec); działający zostaje pierwszym
+            order = self.fallbacks[1:] + self.fallbacks[:1] if degraded else list(self.fallbacks)
+            last = e
+            for url in order:
+                try:
+                    res = await self._call(method, params, url, attempts=2)
+                except ChainError as e2:
+                    if "limit zapytań RPC" not in str(e2) and "brak połączenia z RPC" not in str(e2):
+                        raise
+                    last = e2
+                    continue
+                if url != self.fallback:
+                    log.info("RPC: zapasowy węzeł → %s", url.split("//")[-1].split("/")[0])
+                    self.fallbacks.remove(url)
+                    self.fallbacks.insert(0, url)
+                    self.fallback = url
+                return res
+            self.fallback_limited_until = time.monotonic() + 300
+            raise last
 
     async def _call(self, method: str, params: list | None, url: str, attempts: int = 4):
         heavy = method == "getTokenAccountsByOwner"
@@ -123,9 +147,10 @@ class Rpc:
                         await asyncio.sleep((1.0 if heavy else 0.5) * (attempt + 1))
                         continue
                     data = await r.json(content_type=None)
-            except (aiohttp.ClientConnectionError, ConnectionResetError, asyncio.TimeoutError) as e:
-                # zerwane połączenie z RPC (np. „Connection reset by peer”) – chwila i ponawiamy
-                if attempt == 3:
+            except (aiohttp.ClientConnectionError, ConnectionResetError, asyncio.TimeoutError, aiohttp.ContentTypeError,
+                    ValueError) as e:
+                # zerwane połączenie z RPC (np. „Connection reset by peer”) albo zła odpowiedź – chwila i ponawiamy
+                if attempt == attempts - 1:
                     raise ChainError(f"{method}: brak połączenia z RPC ({type(e).__name__})") from e
                 await asyncio.sleep(0.3 * (attempt + 1))
                 continue
