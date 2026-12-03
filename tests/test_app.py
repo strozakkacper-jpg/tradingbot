@@ -2278,10 +2278,60 @@ def test_rpc_and_watcher_fallback_when_helius_refuses(tmp_path):
         assert asyncio.run(r.balance("x")) == 7 and calls[n:] == ["https://public.example"]  # od razu zapasowy
     finally:
         C.asyncio.sleep = orig
-    # laboratorium wstrzymane, gdy RPC jedzie na zapasowym
+    # laboratorium działa na zapasowym węźle; czeka tylko, gdy przeciążony jest i zapasowy
     s, ctx, sent = ready(tmp_path)
     lab = s.sol.lab = LABM.Lab(s)
     lab.sync([{"wallet": WALLET, "name": "T", "source": "ranking"}])
-    assert WALLET in lab.wallets()
     s.sol.rpc.degraded = True
+    assert WALLET in lab.wallets()
+    s.sol.rpc.fallback_limited_until = time.monotonic() + 60
     assert lab.wallets() == set()
+
+
+
+def test_rpc_probe_in_background_and_escalating_window():
+    from copybot.sol.chain import Rpc
+    calls = []
+
+    class Resp:
+        def __init__(self, status, data=None):
+            self.status, self._d = status, data
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def json(self, content_type=None):
+            return self._d
+
+    class Sess:
+        def post(self, url, json=None):
+            calls.append((url, json["method"]))
+            return Resp(429) if "helius" in url else Resp(200, {"result": {"value": 5}})
+
+    import copybot.sol.chain as C
+    orig = C.asyncio.sleep
+
+    async def fast(_):
+        return None
+
+    async def scenario():
+        r = Rpc("https://mainnet.helius-rpc.com/?api-key=x", Sess(), 0)
+        r.fallback = "https://public.example"
+        assert await r.balance("x") == 5 and r.degraded and r.degraded_streak == 1
+        r.degraded_until = 0  # okno minęło
+        calls.clear()
+        assert await r.balance("x") == 5                        # to zapytanie od razu zapasowym
+        for _ in range(5):
+            await orig(0)
+        assert calls[0] == ("https://public.example", "getBalance")
+        assert ("https://mainnet.helius-rpc.com/?api-key=x", "getSlot") in calls   # próba głównego w tle, 1 zapytanie
+        assert calls.count(("https://mainnet.helius-rpc.com/?api-key=x", "getSlot")) == 1
+        assert r.degraded_streak == 2                            # okno rośnie
+    C.asyncio.sleep = fast
+    try:
+        asyncio.run(scenario())
+    finally:
+        C.asyncio.sleep = orig

@@ -74,6 +74,7 @@ class SolWatcher:
         backoff = 1
         refused = 0  # odmowy z rzędu (429) głównego węzła
         self.fallback_until = 0.0
+        self.fallback_streak = 0
         while True:
             try:
                 if time.monotonic() < self.fallback_until:
@@ -86,6 +87,7 @@ class SolWatcher:
                 else:
                     self.mode = "logs"
                     await self._session(self.ws_url, enhanced=False)
+                    self.fallback_streak = 0  # główny działał – następna awaria zaczyna od 15 min
                 backoff = 1
             except asyncio.CancelledError:
                 raise
@@ -101,9 +103,12 @@ class SolWatcher:
                 if self.mode != "zapasowy":
                     refused += 1
                     if refused >= 3 and self.FALLBACK_WS and self.FALLBACK_WS != self.ws_url:
+                        # główny nie wraca – coraz rzadziej sprawdzamy (każdy powrót to krótka przerwa w nasłuchu)
+                        mins = (15, 30, 60, 120)[min(self.fallback_streak, 3)]
+                        self.fallback_streak += 1
                         log.warning("Solana: główny węzeł odmawia %d× z rzędu – nasłuch przez zapasowy (publiczny) "
-                                    "węzeł na 15 min", refused)
-                        self.fallback_until = time.monotonic() + 15 * 60
+                                    "węzeł na %d min", refused, mins)
+                        self.fallback_until = time.monotonic() + mins * 60
                         refused, backoff = 0, 1
                         continue
             except Exception as e:  # noqa: BLE001

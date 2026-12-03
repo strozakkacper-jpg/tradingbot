@@ -285,7 +285,12 @@ class SolEngine:
         hit = self._bal.get(pub)
         if hit and time.monotonic() - hit[0] < max_age:
             return hit[1]
-        lam = await self.rpc.balance(pub)
+        try:
+            lam = await self.rpc.balance(pub)
+        except ChainError:
+            if hit and time.monotonic() - hit[0] < 600:
+                return hit[1]  # węzeł chwilowo odmawia – ostatnie znane saldo (do 10 min) zamiast błędu
+            raise
         self._bal[pub] = (time.monotonic(), lam)
         return lam
 

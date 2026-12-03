@@ -25,6 +25,9 @@ PROFIT_SETTINGS = {"sol_time_exit": 90, "sol_dev_exit": 1, "sol_smart": 1, "sol_
                    "sol_x2": 1, "sol_trail": 40, "sol_min_hold": 45, "sol_min_lead": 0, "sol_ladder": 1, "sol_chase": 10}  # 🛡 bezpieczników nie rusza
 
 
+FLIP_S = 45  # flipper: trzyma krócej – kopia z ~3 s opóźnieniem nie zarobi (ten sam próg co „sol_min_hold”)
+
+
 def target_count(balance: float) -> int:
     return 3 if balance < 0.5 else 4 if balance < 1 else 5 if balance < 3 else 6 if balance < 10 else 8
 
@@ -58,7 +61,7 @@ def candidates(s, why: Counter | None = None, use_lab: bool = True) -> list[dict
         r30 = m30.get(r["wallet"])
         if not pnl or pnl <= 0 or r.get("bot"):
             why["strata/bot"] += 1
-        elif r.get("hold_s") is not None and r["hold_s"] < 30:
+        elif r.get("hold_s") is not None and r["hold_s"] < FLIP_S:  # ten sam próg co przy kopiowaniu (45 s)
             why["flipper"] += 1  # kopia wchodzi za późno
         elif (r.get("activity") or 0) < 35:
             why["mało aktywny"] += 1  # rzadko handluje – mało okazji
@@ -158,7 +161,7 @@ def rotate(s, u, balance: float, initial: bool = False) -> dict:
                     why = "nie handluje od 2 dni"
                 else:
                     h = it.get("hold") or {}
-                    if h.get("n", 0) >= 3 and (h.get("median_s") or 999) < 20:
+                    if h.get("n", 0) >= 3 and (h.get("median_s") or 999) < max((u["sol_min_hold"] if "sol_min_hold" in u.keys() else 0) or FLIP_S, 20):
                         why = "flipper – kopia nie nadąża"
             ld = labw.get(it["wallet"])
             if not why and ld and ld["verdict"] == "reject":

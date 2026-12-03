@@ -47,11 +47,9 @@ class Lab:
         self.stats_cache: dict = {"members": [], "updated": None}
 
     def paused(self) -> bool:
-        """Główny węzeł RPC odmawia (bot jedzie na zapasowym) – laboratorium nie nasłuchuje: cały limit dla prawdziwych
-        kopii."""
-        se = self.s.sol
-        w = getattr(se, "watcher", None)
-        return bool(getattr(se.rpc, "degraded", False) or (w is not None and getattr(w, "mode", "") == "zapasowy"))
+        """Laboratorium czeka tylko wtedy, gdy przeciążony jest nawet zapasowy węzeł (wtedy cały limit dla
+        prawdziwych kopii). Sama awaria Helius go nie zatrzymuje – inaczej stało 9 dni bez wyników."""
+        return time.monotonic() < getattr(self.s.sol.rpc, "fallback_limited_until", 0)
 
     # ---------- członkowie ----------
     def wallets(self) -> set[str]:

@@ -121,6 +121,7 @@ async def post_init(app: Application):
             (sol_extras.dead_job, 300, 45),                        # 💀 rug pull: tokeny bez trasy sprzedaży = 0 SOL
             (sol_lab.lab_job, 3 * 3600, 150),                      # 🧪 laboratorium: skład (czołówka + kopiowani)
             (sol_lab.lab_stats_job, 15 * 60, 600),                 # 🧪 laboratorium: wyniki i werdykty
+            (sol_admin.diagnostics_job, 12 * 3600, 12 * 3600),     # stan każdego konta do logów co 12 h
         ):
             app.job_queue.run_repeating(job, interval=every, first=first)
         # codziennie o stałej porze (czas użytkowników)

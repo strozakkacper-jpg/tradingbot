@@ -64,34 +64,52 @@ class Rpc:
         self.fallback = os.getenv("SOL_RPC_FALLBACK", "https://api.mainnet-beta.solana.com")
         self.degraded_until = 0.0
         self.degraded_since: float | None = None
+        self.degraded_streak = 0          # ile razy z rzędu główny nie wrócił – okno rośnie 5 → 15 → 30 → 60 min
+        self.fallback_limited_until = 0.0  # zapasowy też odmawia (429) – laboratorium wtedy czeka
+        self._probe: asyncio.Task | None = None
 
     @property
     def degraded(self) -> bool:
         return bool(self.fallback) and self.fallback != self.url and time.monotonic() < self.degraded_until
 
     def _mark_degraded(self):
+        mins = (5, 15, 30, 60)[min(self.degraded_streak, 3)]
         if not self.degraded:
-            log.warning("RPC: główny węzeł odrzuca zapytania (429) – przełączam na zapasowy (publiczny) na 5 min")
-        self.degraded_until = time.monotonic() + 300
+            log.warning("RPC: główny węzeł odrzuca zapytania (429) – zapasowy (publiczny) na %d min", mins)
+        self.degraded_until = time.monotonic() + mins * 60
         self.degraded_since = self.degraded_since or time.time()
+        self.degraded_streak += 1
+
+    async def _probe_primary(self):
+        """Czy główny węzeł wrócił – JEDNO zapytanie w tle (bez ponowień), nie na drodze prawdziwej kopii."""
+        try:
+            await self._call("getSlot", [], self.url, attempts=1)
+            log.info("RPC: główny węzeł znowu działa – wracam z zapasowego")
+            self.degraded_until, self.degraded_since, self.degraded_streak = 0.0, None, 0
+        except Exception:  # noqa: BLE001
+            self._mark_degraded()
 
     async def call(self, method: str, params: list | None = None):
+        if self.degraded_since and not self.degraded:
+            # okno minęło: sprawdzamy główny w tle, a to zapytanie i tak idzie zapasowym (bez 5 s czekania)
+            self.degraded_until = time.monotonic() + 60
+            if self._probe is None or self._probe.done():
+                self._probe = asyncio.ensure_future(self._probe_primary())
         degraded = self.degraded
         try:
-            res = await self._call(method, params, self.fallback if degraded else self.url)
-            if not degraded and self.degraded_since:
-                log.info("RPC: główny węzeł znowu działa – wracam z zapasowego")
-                self.degraded_since = None
-            return res
+            return await self._call(method, params, self.fallback if degraded else self.url)
         except ChainError as e:
-            if "limit zapytań RPC" in str(e) and self.fallback and self.fallback != self.url and not self.degraded:
-                self._mark_degraded()
-                return await self._call(method, params, self.fallback)
+            if "limit zapytań RPC" in str(e):
+                if degraded:
+                    self.fallback_limited_until = time.monotonic() + 300
+                elif self.fallback and self.fallback != self.url:
+                    self._mark_degraded()
+                    return await self._call(method, params, self.fallback)
             raise
 
-    async def _call(self, method: str, params: list | None, url: str):
+    async def _call(self, method: str, params: list | None, url: str, attempts: int = 4):
         heavy = method == "getTokenAccountsByOwner"
-        for attempt in range(4):
+        for attempt in range(attempts):
             if heavy:
                 await self.heavy.wait()
             await self.limit.wait()
