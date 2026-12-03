@@ -2335,3 +2335,14 @@ def test_rpc_probe_in_background_and_escalating_window():
         asyncio.run(scenario())
     finally:
         C.asyncio.sleep = orig
+
+
+def test_fix_dec3_caps_demo_buys_and_rotates_flippers(tmp_path, monkeypatch):
+    from copybot.sol import autopilot as AP
+    s, ctx, sent = ready(tmp_path)
+    s.sol.wallet(OWNER)
+    s.db.update_user(OWNER, sol_max=0.5, sol_reserve_pct=0, sol_paper_start=2.0, sol_autopilot=1)
+    monkeypatch.setattr(AP, "candidates", lambda s, why=None, use_lab=True: [])
+    asyncio.run(AP.fix_dec3_once(SimpleNamespace(application=ctx.application)))
+    u = s.db.get_user(OWNER)
+    assert u["sol_max"] == 0.2 and u["sol_reserve_pct"] == 20

@@ -145,6 +145,7 @@ async def post_init(app: Application):
             (sol_autopilot.reset_demo_2sol_once, 240),             # ćwiczenia od nowa: 2 SOL + najlepsi traderzy
             (sol_autopilot.demo_traders_check_once, 270),          # po resecie: skład traderów do logów + uzupełnienie
             (sol_autopilot.rebuild_demo_traders_once, 120),        # ćwiczenia: skład od zera z aktywnej czołówki
+            (sol_autopilot.fix_dec3_once, 150),                    # 3.12: maks. 10%/rezerwa na ćwiczeniach + rotacja
         ):
             app.job_queue.run_once(job, delay)
     app.job_queue.run_daily(daily_report_job, dt.time(cfg.daily_report_hour, 0, tzinfo=ZoneInfo(cfg.timezone)))

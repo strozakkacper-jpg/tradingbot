@@ -598,3 +598,33 @@ async def rebuild_demo_traders_once(ctx):
                                 + (f"\n⚪ Wyłączeni (nieaktywni albo spoza czołówki): {len(off)}" if off else ""))
         except Exception:  # noqa: BLE001
             log.exception("Nowy skład traderów %s", u["tg_id"])
+
+
+async def fix_dec3_once(ctx):
+    """Jednorazowo (3.12, „napraw wszystko”): ćwiczenia – maks. 10% kapitału na zakup i 20% rezerwy (saldo schodziło
+    do 0 SOL przez stare maks. 0,5 SOL z czasów 5 SOL); natychmiastowa rotacja u wszystkich z autopilotem – flipperzy
+    (< 45 s) i odrzuceni wylatują od razu."""
+    s = ctx.application.bot_data["svc"]
+    if not getattr(s, "sol", None) or s.db.get_state("fix_dec3"):
+        return
+    s.db.set_state("fix_dec3", str(now_ms()))
+    from .axiom import portfolio
+    for u in s.db._q("SELECT u.* FROM users u JOIN sol_wallets w ON w.tg_id = u.tg_id WHERE u.approved = 1"):
+        uid = u["tg_id"]
+        try:
+            if not s.sol.is_live(u):
+                start = s.sol.paper_start(uid)
+                cap = round(start * 0.10, 3)
+                s.db.update_user(uid, sol_max=min(u["sol_max"] or cap, cap) if u["sol_max"] else cap,
+                                 sol_reserve_pct=max(u["sol_reserve_pct"] or 0, 20))
+            if not u["sol_autopilot"]:
+                continue
+            bal = (await portfolio(s, s.db.get_user(uid)))["total"] or 0
+            res = rotate(s, s.db.get_user(uid), bal)
+            if res["on"] or res["off"]:
+                autocfg.apply(s, s.db.get_user(uid), bal)
+                await s.sol.say(s.db.get_user(uid), "auto", "🚀 <b>AUTOPILOT</b> – wymiana traderów (flipperzy i "
+                                "nieskuteczni wylatują)\n" + html.escape(summary({**res, "kept": []})))
+            log.info("3.12 %s: rotacja +%d / -%d %s", uid, len(res["on"]), len(res["off"]), res["off"])
+        except Exception:  # noqa: BLE001
+            log.exception("Naprawa 3.12 %s", uid)
