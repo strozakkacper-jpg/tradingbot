@@ -76,10 +76,11 @@ class Rpc:
     def degraded(self) -> bool:
         return bool(self.fallback) and self.fallback != self.url and time.monotonic() < self.degraded_until
 
-    def _mark_degraded(self):
+    def _mark_degraded(self, method: str = ""):
         mins = (5, 15, 30, 60)[min(self.degraded_streak, 3)]
         if not self.degraded:
-            log.warning("RPC: główny węzeł odrzuca zapytania (429) – zapasowy (publiczny) na %d min", mins)
+            log.warning("RPC: główny węzeł odrzuca zapytania (429%s) – zapasowy (publiczny) na %d min",
+                        f", {method}" if method else "", mins)
         self.degraded_until = time.monotonic() + mins * 60
         self.degraded_since = self.degraded_since or time.time()
         self.degraded_streak += 1
@@ -121,7 +122,7 @@ class Rpc:
             if not self.fallbacks:
                 raise
             if not degraded:
-                self._mark_degraded()
+                self._mark_degraded(method)
             # zapasowe po kolei (ten, który właśnie odmówił – na koniec); działający zostaje pierwszym
             order = self.fallbacks[1:] + self.fallbacks[:1] if degraded else list(self.fallbacks)
             last = e

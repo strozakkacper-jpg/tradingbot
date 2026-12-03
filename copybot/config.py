@@ -172,7 +172,7 @@ class Config:
             sol_rpc_url=os.getenv("SOL_RPC_URL", "").strip(),
             sol_paper_start=float(os.getenv("SOL_PAPER_START", "5")),
             sol_max_delay_s=float(os.getenv("SOL_MAX_DELAY_S", "10")),
-            sol_rpc_rps=float(os.getenv("SOL_RPC_RPS", "9")),
+            sol_rpc_rps=float(os.getenv("SOL_RPC_RPS", "5")),  # darmowy Helius odrzucał przy ~9/s
             sol_priority_max_lamports=int(os.getenv("SOL_PRIORITY_MAX_LAMPORTS", "2000000")),
             jito_url=os.getenv("JITO_URL", "https://amsterdam.mainnet.block-engine.jito.wtf/api/v1/transactions"),
             live_coins=tuple(c.strip().upper() for c in os.getenv("LIVE_COINS", "BTC,ETH,SOL").split(",") if c.strip()),
