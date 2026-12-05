@@ -628,3 +628,33 @@ async def fix_dec3_once(ctx):
             log.info("3.12 %s: rotacja +%d / -%d %s", uid, len(res["on"]), len(res["off"]), res["off"])
         except Exception:  # noqa: BLE001
             log.exception("Naprawa 3.12 %s", uid)
+
+
+async def reset_demo_v3_once(ctx):
+    """Jednorazowo (5.12, „wszystko ma być wiarygodne”): ćwiczenia od nowa – 2 SOL, czysty wykres. Stare saldo
+    zawierało fikcyjne ~+1 SOL (CTQg/P9RU: wycena sprzed zakupu insidera). Traderzy i ustawienia bez zmian."""
+    s = ctx.application.bot_data["svc"]
+    if not getattr(s, "sol", None) or s.db.get_state("reset_demo_v3"):
+        return
+    s.db.set_state("reset_demo_v3", str(now_ms()))
+    n = 0
+    for u in s.db._q("SELECT u.* FROM users u JOIN sol_wallets w ON w.tg_id = u.tg_id WHERE u.approved = 1"):
+        uid = u["tg_id"]
+        try:
+            s.db.update_user(uid, sol_paper_start=2.0)
+            s.sol.paper_reset(uid)
+            s.db._q("DELETE FROM sol_equity WHERE tg_id = ? AND paper = 1", (uid,))
+            if s.sol.is_live(u):
+                continue
+            s.db.update_user(uid, session_sol0=2.0, session_start=now_ms() if u["active"] else u["session_start"])
+            n += 1
+            await s.sol.say(s.db.get_user(uid), "auto",
+                            "🧪 <b>ĆWICZENIA OD NOWA – 2 SOL</b>\nNocny zysk ~+1 SOL (tokeny CTQg i P9RU) był nieprawdziwy: "
+                            "twórca tokena i jego wspólnik kupili w bloku utworzenia, a ćwiczenia policzyły cenę sprzed ich "
+                            "zakupu – 3× taniej niż dało się naprawdę (prawdziwe SOL zapłaciły pełną cenę).\n"
+                            "Od teraz ćwiczenia: cena z chwili wejścia do bloku i z bloku po ruchu tradera, bez insiderów "
+                            "(zakupy w pierwszych 15 s tokena), bez tokenów z prawem zamrażania, a bot stale porównuje je z "
+                            "prawdziwymi transakcjami i dolicza różnicę. Traderzy i ustawienia bez zmian.")
+        except Exception:  # noqa: BLE001
+            log.exception("Ćwiczenia od nowa v3 %s", uid)
+    log.info("Ćwiczenia od nowa (v3, 2 SOL): %d kont", n)

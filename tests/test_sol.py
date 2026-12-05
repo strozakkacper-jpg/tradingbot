@@ -65,6 +65,7 @@ def sol_setup(tmp_path):
     s.sol = SolEngine(s.cfg, s.db, s.vault, FakeRpc(), FakeJup(), s.engine.notify)
     # większość testów sprawdza logikę kopiowania na okrągłych liczbach – poślizg ćwiczeń ma osobny test
     s.sol.paper_slip = lambda side: 0.0
+    s.sol.paper_delay = lambda: 0.0
     return s, ctx, sent
 
 

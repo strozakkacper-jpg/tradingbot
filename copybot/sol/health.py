@@ -95,3 +95,40 @@ def unique_names(items: list[dict]) -> None:
         n = (it.get("name") or "").strip()
         if n and cnt[n] > 1 and not n.endswith(it["wallet"][-4:]):
             it["name"] = f"{n} · …{it['wallet'][-4:]}"
+
+
+
+def paper_vs_live(s, days: float = 7) -> dict:
+    """🔍 Wiarygodność ćwiczeń: ten sam token kupiony/sprzedany na ćwiczeniach i na prawdziwych SOL w odstępie do
+    2 min → porównanie cen. buy < 1 = ćwiczenia kupują taniej niż prawdziwe (zawyżone), sell > 1 = sprzedają drożej."""
+    since = now_ms() - int(days * DAY_MS)
+    out = {}
+    for side in ("buy", "sell"):
+        rows = s.db._q("""SELECT (p.sol / p.tokens) / (l.sol / l.tokens) r FROM sol_trades p JOIN sol_trades l
+                          ON l.mint = p.mint AND l.side = p.side AND l.paper = 0 AND l.status = 'filled' AND l.tg_id > 0
+                          AND ABS(l.ts - p.ts) <= 120000 AND l.tokens > 0 AND l.sol > 0
+                          WHERE p.paper = 1 AND p.tg_id > 0 AND p.side = ? AND p.status = 'filled' AND p.ts >= ?
+                          AND p.tokens > 0 AND p.sol > 0""", (side, since))
+        vals = sorted(r["r"] for r in rows if r["r"] and 0.01 < r["r"] < 100)
+        out[side] = {"n": len(vals), "median": round(vals[len(vals) // 2], 3) if vals else None}
+    return out
+
+
+async def calibrate_job(ctx):
+    """Co 6 h: gdy ćwiczenia wychodzą systematycznie lepiej niż prawdziwe SOL (min. 5 par), różnica trafia do kosztów
+    ćwiczeń (maks. +25 pkt %) – wyniki ćwiczeń nie mogą być lepsze niż to, co dają prawdziwe pieniądze."""
+    import logging
+    s = ctx.application.bot_data["svc"]
+    se = getattr(s, "sol", None)
+    if se is None:
+        return
+    pv = paper_vs_live(s)
+    calib = {}
+    if pv["buy"]["n"] >= 5 and pv["buy"]["median"] < 0.97:
+        calib["buy"] = round(min(1 - pv["buy"]["median"], 0.25), 3)
+    if pv["sell"]["n"] >= 5 and pv["sell"]["median"] > 1.03:
+        calib["sell"] = round(min(pv["sell"]["median"] - 1, 0.25), 3)
+    se.calib = calib
+    s.db.set_state("paper_calib", str(calib))
+    logging.getLogger(__name__).info("🔍 Ćwiczenia vs prawdziwe SOL: kupno %s, sprzedaż %s → dodatkowy koszt ćwiczeń %s",
+                                     pv["buy"], pv["sell"], calib or "brak (zgodne)")

@@ -65,7 +65,10 @@ sieć Solana ──► sol/watcher.py ──► sol/parser.py ──► sol/engi
 ## Zasady
 
 - **🛡 Bezpieczniki ustawia tylko człowiek** – automaty (✨, 🤖, 🚀) ich nie zmieniają (`autocfg.SAFETY_KEYS`).
-- **Ćwiczenia = prawdziwe warunki**: te same opłaty, depozyty kont, brak zakupów bez trasy wymiany (poza
-  platformami startowymi), sprzedaż nigdy więcej niż posiadane tokeny.
+- **Ćwiczenia = prawdziwe warunki** (to samo liczy 🧪 laboratorium): te same opłaty i napiwki, depozyty kont, brak
+  zakupów bez trasy wymiany, sprzedaż nigdy więcej niż posiadane tokeny, cena z chwili wejścia do bloku (~1 s po
+  decyzji) i z bloku PO ruchu tradera (inaczej pominięte), bez insiderów (zakup ≤ 15 s po utworzeniu tokena), bez
+  tokenów z prawem zamrażania; `health.calibrate_job` porównuje ćwiczenia z prawdziwymi transakcjami na tych samych
+  tokenach i dolicza różnicę do kosztów ćwiczeń.
 - **Sekrety tylko w zmiennych Railway** – nigdy w repozytorium.
 - Testy: `python3 -m pytest -q`, kontrola kodu: `python3 -m pyflakes copybot`.

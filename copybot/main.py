@@ -12,7 +12,7 @@ from telegram.warnings import PTBUserWarning
 import aiohttp
 
 from . import demo, mirror, traders
-from .sol import admin as sol_admin, autocfg as sol_autocfg, autopilot as sol_autopilot, axiom, extras as sol_extras, lab as sol_lab, leaderboard as sol_leaderboard, ui as sol_ui
+from .sol import admin as sol_admin, autocfg as sol_autocfg, autopilot as sol_autopilot, axiom, extras as sol_extras, health as sol_health, lab as sol_lab, leaderboard as sol_leaderboard, ui as sol_ui
 from .sol.chain import Jito, Jupiter, PumpPortal, Raptor, Rpc
 from .sol.engine import SolEngine
 from .sol.watcher import SolWatcher
@@ -123,6 +123,7 @@ async def post_init(app: Application):
             (sol_lab.lab_job, 3 * 3600, 150),                      # 🧪 laboratorium: skład (czołówka + kopiowani)
             (sol_lab.lab_stats_job, 15 * 60, 600),                 # 🧪 laboratorium: wyniki i werdykty
             (sol_admin.diagnostics_job, 12 * 3600, 12 * 3600),     # stan każdego konta do logów co 12 h
+            (sol_health.calibrate_job, 6 * 3600, 400),             # 🔍 ćwiczenia vs prawdziwe SOL – kalibracja kosztów
         ):
             app.job_queue.run_repeating(job, interval=every, first=first)
         # codziennie o stałej porze (czas użytkowników)
@@ -148,6 +149,7 @@ async def post_init(app: Application):
             (sol_autopilot.rebuild_demo_traders_once, 120),        # ćwiczenia: skład od zera z aktywnej czołówki
             (sol_autopilot.fix_dec3_once, 150),                    # 3.12: maks. 10%/rezerwa na ćwiczeniach + rotacja
             (sol_lab.lab_reset_once, 60),                          # 5.12: laboratorium od zera (skażone wyniki)
+            (sol_autopilot.reset_demo_v3_once, 75),                # 5.12: ćwiczenia od nowa (fikcyjne +1 SOL)
         ):
             app.job_queue.run_once(job, delay)
     app.job_queue.run_daily(daily_report_job, dt.time(cfg.daily_report_hour, 0, tzinfo=ZoneInfo(cfg.timezone)))

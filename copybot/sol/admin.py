@@ -425,6 +425,7 @@ def diagnostics(s) -> list[dict]:
                          FROM sol_trades WHERE tg_id = ? AND paper = ? AND status = 'filled' GROUP BY mint)
                        WHERE first >= ? AND left_tok > 1e-9""", (uid, int(paper), fix))[0]
         d["since_fix_open"] = {"positions": o["n"], "cost": round(o["c"], 4)}
+        d["paper_calib"] = getattr(s.sol, "calib", None)
         d["since_fix"] = {"sells": r["n"], "wins": r["w"] or 0, "pnl": round(r["p"], 4), "buys": b["n"],
                           "spent": round(b["spent"], 4), "tokens": b["tokens"], "hours": round((now - fix) / 3600_000, 1)}
         for days in (1, 3, 7):

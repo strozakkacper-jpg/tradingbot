@@ -95,6 +95,11 @@ def health_problems(s) -> list[tuple[str, str]]:
         out.append(("helius429", "🛟 Helius odrzuca zapytania (429 – najpewniej wyczerpany limit darmowego planu). Bot "
                                  "działa przez zapasowy, publiczny węzeł Solany – wolniej, 🧪 laboratorium wstrzymane. "
                                  "Pomoże płatny plan Helius albo odnowienie limitu na początku miesiąca."))
+    calib = getattr(se, "calib", None) or {}
+    if calib:
+        out.append(("calib", "🔍 Ćwiczenia wychodziły lepiej niż prawdziwe SOL na tych samych tokenach – bot dolicza "
+                             f"im różnicę do kosztów ({', '.join(f'{k} +{v * 100:.0f}%' for k, v in calib.items())}), "
+                             "żeby wyniki były wiarygodne."))
     if getattr(se.rpc, "auth_error", None):
         out.append(("rpc", f"🔑 RPC (Helius) odrzuca zapytania: {se.rpc.auth_error} – sprawdź HELIUS_API_KEY"))
     if getattr(se.jup, "auth_error", None):

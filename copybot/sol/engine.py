@@ -3,6 +3,7 @@ import asyncio
 import html
 import json
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -539,7 +540,7 @@ class SolEngine:
                     # potem kwota i wycena RÓWNOLEGLE z resztą filtrów (sieć)
                     self.guard_db(u, sw, lead)
                     amount = await self.buy_amount(u, sw)
-                    if not boosted and not sw.pump:
+                    if not boosted and not sw.pump and live:  # ćwiczenia wyceniają i tak po czasie wejścia do bloku
                         prequote = asyncio.create_task(self.fast_quote(SOL_MINT, sw.mint, amount,
                                                                        int(u["sol_slippage_bps"])))
                         prequote.add_done_callback(lambda f: f.cancelled() or f.exception())
@@ -873,7 +874,7 @@ class SolEngine:
         if bad >= 2:
             raise Skip(f"sieć odrzuciła ten token już {bad}× w 30 min – nie próbuję dalej (każda próba to opłata)")
         g = lambda k: u[k] if k in keys and u[k] else 0  # noqa: E731
-        live_guard = self.is_live(u)  # na prawdziwych SOL token z prawem zamrażania odrzucamy zawsze
+        live_guard = True  # token z prawem zamrażania odrzucamy zawsze – na prawdziwych SOL i na ćwiczeniach (te same zasady)
         if g("sol_safe") or g("sol_max_mcap") or g("sol_min_age") or g("sol_max_age") or g("sol_dev_exit") or live_guard:
             try:  # jedno zapytanie (z pamięci 15 s) dla wszystkich filtrów tokena
                 info = await asyncio.wait_for(self.jup.token_full(sw.mint), 3)
@@ -1076,6 +1077,16 @@ class SolEngine:
             fill.lag_slots = max(mine - fallback.slot, 0)
         return await self._actual(fill, pub, mint, side, decimals, sol_raw, tok_raw)
 
+    def paper_delay(self) -> float:
+        """Ile sekund po decyzji prawdziwa transakcja wchodzi do bloku – mediana z ostatnich prawdziwych transakcji
+        (budowa + potwierdzenie), 0,6–2,5 s; bez danych 1 s."""
+        tm = [x["build"] / 1000 + x["confirm"] / 1000 for x in (getattr(self, "timings", None) or [])
+              if x.get("confirm")]
+        if len(tm) < 5:
+            return float(os.getenv("PAPER_DELAY_S", "1.0"))
+        tm.sort()
+        return min(max(tm[len(tm) // 2], 0.6), 2.5)
+
     @staticmethod
     def _qslot(q: dict) -> int:
         return int(((q.get("_raptor") or q) if isinstance(q, dict) else {}).get("contextSlot") or 0)
@@ -1159,6 +1170,11 @@ class SolEngine:
                 if prequote is not None and hasattr(prequote, "cancel"):
                     prequote.cancel()
                 return fill
+        if not self.is_live(u) and self._acct(u) and fallback is not None:
+            # ćwiczenia: prawdziwa transakcja wchodzi do bloku ok. 1 s po decyzji – liczymy cenę z tej chwili,
+            # nie z momentu decyzji (inaczej ćwiczenia zawsze wyprzedzają prawdziwe SOL)
+            await asyncio.sleep(self.paper_delay())
+            prequote = None
         t_q = time.monotonic()
         try:
             quote = await (prequote if prequote is not None else
@@ -1195,7 +1211,8 @@ class SolEngine:
                 if self.is_live(u) and self.pump is not None:  # świeży token z Pump.fun – zapasowa droga
                     return await self._live_pumpportal(u, side, mint, amount_raw, t0, t_recv, decimals)
                 raise Skip(f"brak trasy wymiany – Jupiter jeszcze nie obsługuje tego tokena ({e})") from e
-        if side == "buy" and fallback is not None and fallback.slot and self._acct(u):
+        if fallback is not None and fallback.slot and self._acct(u):
+            # kupno i sprzedaż: wycena z bloku PO jego ruchu (jego sprzedaż zbija cenę – nie sprzedajemy po starej)
             quote = await self._after_trader(quote, in_mint, out_mint, amount_raw, u, fallback)
         out = int(quote["outAmount"])
         if not self.is_live(u) and self._acct(u):
@@ -1279,12 +1296,11 @@ class SolEngine:
         s[side] = (s[side] + [max(min(pct, 0.5), -0.9)])[-60:]
 
     def paper_slip(self, side: str) -> float:
-        """Poślizg do ćwiczeń: mediana z prawdziwych transakcji (min. 1%, maks. 15%), bez danych – 2%."""
+        """Poślizg do ćwiczeń: mediana z prawdziwych transakcji (min. 1%, maks. 15%), bez danych – 2%.
+        + kalibracja: o ile ćwiczenia wychodziły lepiej niż prawdziwe SOL na tych samych tokenach (calibrate_job)."""
         vals = sorted(self.__dict__.get("slips", {}).get(side, []))
-        if len(vals) < 5:
-            return 0.02
-        med = vals[len(vals) // 2]
-        return min(max(-med, 0.01), 0.15)
+        base = 0.02 if len(vals) < 5 else min(max(-vals[len(vals) // 2], 0.01), 0.15)
+        return min(base + (self.__dict__.get("calib") or {}).get(side, 0.0), 0.40)
 
     async def reclaim_rent(self, u, mint: str | None = None) -> int:
         """Zamyka puste konta tokenów w prawdziwym portfelu – depozyt (~0,002 SOL za konto) wraca."""

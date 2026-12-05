@@ -2464,3 +2464,49 @@ def test_stale_quote_and_insider_are_skipped_on_demo(tmp_path):
     d = {"limited": 0, "insider": 3, "his_buys": 5, "chase_rate": 0, "buys": 2, "gap_in": 0, "tokens": 2,
          "rug_rate": 0, "closed": 2, "gap_out": 0, "roi": 1.7, "hours": 48}
     assert LABM.verdict(d)[0] == "reject" and "insider" in LABM.verdict(d)[1]
+
+
+def test_credibility_calibration_and_stale_sell(tmp_path):
+    import dataclasses
+    import pytest
+    from copybot.db import now_ms
+    from copybot.sol import health as HL
+    from copybot.sol.engine import Skip
+    s, ctx, sent = ready(tmp_path)
+    s.sol.wallet(OWNER)
+    FR = 777000111
+    s.db.ensure_user(FR, "live", 0.0, "USDT")
+    t = now_ms()
+    for i in range(6):   # ćwiczenia kupują 20% taniej niż prawdziwe SOL na tych samych tokenach
+        m = f"MINT{i}"
+        s.db._q("INSERT INTO sol_trades (tg_id, side, mint, sol, tokens, status, info, paper, ts) VALUES "
+                "(?, 'buy', ?, 0.08, 100, 'filled', 'x', 1, ?)", (OWNER, m, t))
+        s.db._q("INSERT INTO sol_trades (tg_id, side, mint, sol, tokens, status, info, paper, ts) VALUES "
+                "(?, 'buy', ?, 0.10, 100, 'filled', 'x', 0, ?)", (FR, m, t + 30_000))
+    pv = HL.paper_vs_live(s)
+    assert pv["buy"]["n"] == 6 and pv["buy"]["median"] == 0.8
+    s.sol.paper_slip = type(s.sol).paper_slip.__get__(s.sol)
+    asyncio.run(HL.calibrate_job(SimpleNamespace(application=ctx.application)))
+    assert s.sol.calib == {"buy": 0.2} and abs(s.sol.paper_slip("buy") - 0.22) < 1e-9
+    # sprzedaż po wycenie sprzed sprzedaży tradera → ćwiczenia pomijają
+    s.sol.paper_slip = lambda side: 0.0
+    s.sol.paper_apply(OWNER, {TOKEN: 1000})
+    orig = s.sol.jup.quote
+
+    async def stale(i, o, amount, slip, restrict=True, fresh=False):
+        q = dict(await orig(i, o, amount, slip))
+        q["contextSlot"] = 5
+        return q
+    s.sol.jup.quote = stale
+    import copybot.sol.engine as E
+    real = E.asyncio.sleep
+
+    async def fast(_):
+        return None
+    E.asyncio.sleep = fast
+    try:
+        with pytest.raises(Skip, match="sprzed ruchu tradera"):
+            asyncio.run(s.sol.execute(s.db.get_user(OWNER), "sell", TOKEN, 1000, decimals=6,
+                                      fallback=dataclasses.replace(swap("sell", 1.0, "ss1"), slot=10)))
+    finally:
+        E.asyncio.sleep = real
