@@ -144,6 +144,9 @@ class Lab:
         if sw.side == "buy":
             if sw.quote_symbol == "SOL" and sw.quote_amount < 0.02:
                 return self._event(m["id"], sw, "tiny", info="zakup testowy za grosze – pomijamy")
+            why = await se.insider_reason(sw)
+            if why:
+                return self._event(m["id"], sw, "insider", info=why)
             n = self.s.db._q("""SELECT COUNT(*) n FROM sol_trades WHERE tg_id = ? AND mint = ? AND side = 'buy'
                                 AND status = 'filled' AND ts >= ?""", (uid, sw.mint, now_ms() - DAY_MS))[0]["n"]
             if n >= 3:
@@ -208,6 +211,7 @@ class Lab:
             g_out = [e["gap"] for e in ev if e["side"] == "sell" and e["status"] == "filled" and e["gap"] is not None]
             dead = sum(1 for k in bought if se.is_dead(k))
             limited = sum(1 for e in ev if e["status"] == "limit")
+            insider = sum(1 for e in ev if e["status"] == "insider")
             d = {"wallet": m["wallet"], "name": m["name"], "source": m["source"], "active": bool(m["active"]),
                  "hours": round((now - m["added_at"]) / 3600_000, 1), "last_seen": m["last_seen"],
                  "buys": len(buys), "closed": len(sells), "wins": sum(1 for r in sells if r["pnl"] > 0),
@@ -217,7 +221,7 @@ class Lab:
                  "gap_in": round(statistics.median(g_in), 4) if g_in else None,
                  "gap_out": round(statistics.median(g_out), 4) if g_out else None,
                  "tokens": len(bought), "rug_rate": round(dead / len(bought), 3) if bought else None,
-                 "limited": limited}
+                 "limited": limited, "insider": insider}
             d["verdict"], d["reason"] = verdict(d)
             d["score"] = score(d)
             out.append(d)
@@ -241,6 +245,9 @@ class Lab:
 
 def verdict(d: dict) -> tuple[str, str | None]:
     """🏆 best / 🧪 testing / ❌ reject + powód po ludzku. Odrzucamy typy, których kopia z zasady nie dogoni."""
+    if d.get("insider", 0) >= 2 and d["insider"] >= 0.3 * max(d["his_buys"], 1):
+        return "reject", "insider: kupuje w pierwszych sekundach po utworzeniu tokena (twórca / wspólny zakup) – " \
+                         "kopia wchodzi po wielokrotnie wyższej cenie"
     if d["limited"] >= 1:
         return "reject", "za dużo ruchów (bot / scalper) – kopia nie nadąża"
     if d["his_buys"] >= 6 and (d["chase_rate"] or 0) >= 0.5:
@@ -304,3 +311,22 @@ async def lab_stats_job(ctx):
                  sum(d["verdict"] == "testing" for d in ms), sum(d["verdict"] == "reject" for d in ms))
     except Exception:  # noqa: BLE001
         log.exception("Laboratorium: wyniki")
+
+
+
+async def lab_reset_once(ctx):
+    """Jednorazowo (5.12): wyniki laboratorium od zera – były skażone wejściami po nieosiągalnej cenie (wycena sprzed
+    zakupu insidera w bloku utworzenia tokena), np. „Lab #1 +170%”."""
+    s = ctx.application.bot_data["svc"]
+    if s.db.get_state("lab_reset_v1"):
+        return
+    s.db.set_state("lab_reset_v1", str(now_ms()))
+    s.db._q("DELETE FROM sol_trades WHERE tg_id <= ?", (-LAB_BASE,))
+    s.db._q("DELETE FROM sol_paper WHERE tg_id <= ?", (-LAB_BASE,))
+    s.db._q("DELETE FROM lab_events")
+    s.db._q("UPDATE lab SET added_at = ?", (now_ms(),))
+    s.db.set_state("lab_stats", "")
+    lab = getattr(getattr(s, "sol", None), "lab", None)
+    if lab is not None:
+        lab.stats_cache = {"members": [], "updated": None}
+    log.info("🧪 Laboratorium: wyniki od zera (stare skażone fikcyjnymi wejściami)")

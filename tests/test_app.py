@@ -2422,3 +2422,45 @@ def test_background_queries_use_free_nodes_first():
         await r.transaction("sig")                      # prawdziwa kopia → Helius
         assert calls == ["https://free.example", "https://mainnet.helius-rpc.com/?api-key=x"]
     asyncio.run(scenario())
+
+
+def test_stale_quote_and_insider_are_skipped_on_demo(tmp_path):
+    import dataclasses
+    import pytest
+    from copybot.sol.engine import Skip
+    s, ctx, sent = ready(tmp_path)
+    s.sol.wallet(OWNER)
+    u = s.db.get_user(OWNER)
+    sw = dataclasses.replace(swap("buy", 0.5, "ins1"), slot=1000, ts=1_800_000_010)
+    orig = s.sol.jup.quote
+
+    async def stale(i, o, amount, slip, restrict=True, fresh=False):
+        q = dict(await orig(i, o, amount, slip))
+        q["contextSlot"] = 990          # wycena sprzed bloku tradera (świeża pula)
+        return q
+    s.sol.jup.quote = stale
+    import copybot.sol.engine as E
+    real_sleep = E.asyncio.sleep
+
+    async def fast(_):
+        return None
+    E.asyncio.sleep = fast
+    try:
+        with pytest.raises(Skip, match="sprzed ruchu tradera"):
+            asyncio.run(s.sol.execute(u, "buy", TOKEN, 50_000_000, decimals=6, fallback=sw))
+    finally:
+        E.asyncio.sleep = real_sleep
+    s.sol.jup.quote = orig
+    # insider: zakup 1 s po utworzeniu tokena
+    async def full(mint):
+        return {"firstPool": {"createdAt": "2027-01-15T08:00:09Z"}}
+    s.sol.jup.token_full = full
+    import datetime
+    t0 = datetime.datetime(2027, 1, 15, 8, 0, 10, tzinfo=datetime.UTC).timestamp()
+    why = asyncio.run(s.sol.insider_reason(dataclasses.replace(sw, ts=int(t0))))
+    assert why and why.startswith("🚩 insider")
+    assert asyncio.run(s.sol.insider_reason(dataclasses.replace(sw, ts=int(t0) + 600))) is None
+    from copybot.sol import lab as LABM
+    d = {"limited": 0, "insider": 3, "his_buys": 5, "chase_rate": 0, "buys": 2, "gap_in": 0, "tokens": 2,
+         "rug_rate": 0, "closed": 2, "gap_out": 0, "roi": 1.7, "hours": 48}
+    assert LABM.verdict(d)[0] == "reject" and "insider" in LABM.verdict(d)[1]

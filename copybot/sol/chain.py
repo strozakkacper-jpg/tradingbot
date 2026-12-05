@@ -477,15 +477,17 @@ class Jupiter:
             await asyncio.sleep(wait)
         return status, data
 
-    async def quote(self, in_mint: str, out_mint: str, amount: int, slippage_bps: int, restrict: bool = True) -> dict:
-        """Ta sama wycena w ciągu 2 s (np. Ty i kumpel kupujecie za 0,05 SOL) = jedno zapytanie do Jupitera."""
+    async def quote(self, in_mint: str, out_mint: str, amount: int, slippage_bps: int, restrict: bool = True,
+                    fresh: bool = False) -> dict:
+        """Ta sama wycena w ciągu 2 s (np. Ty i kumpel kupujecie za 0,05 SOL) = jedno zapytanie do Jupitera.
+        fresh=True – bez pamięci (wycena musi być z bloku po ruchu tradera)."""
         key = (in_mint, out_mint, amount, slippage_bps, restrict)
         now = time.monotonic()
         dead = self._no_route.get((in_mint, out_mint))
         if dead and now - dead[0] < 15:
             raise ChainError(dead[1])
         hit = self._quotes.get(key)
-        if hit and now - hit[0] < 2.0:
+        if hit and now - hit[0] < 2.0 and not fresh:
             return await asyncio.shield(hit[1])
         fut = asyncio.ensure_future(self._quote(in_mint, out_mint, amount, slippage_bps, restrict))
         # gdy nikt już nie czeka (np. zakup odrzucony przez filtr), błąd wyceny nie może „wisieć” w logach

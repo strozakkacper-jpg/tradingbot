@@ -118,7 +118,7 @@ def _bot_seen(s, wallets: list[str]) -> dict[str, tuple[int, int | None]]:
 
 def _no_route_share(s, uid: int, lid: int) -> float:
     """Jaka część prób kopiowania tradera w 48 h skończyła się „brakiem trasy” (min. 5 takich prób)."""
-    r = s.db._q("""SELECT COUNT(*) n, SUM(info LIKE '%brak trasy%' OR info LIKE '%zamrożon%' OR status = 'error') nr
+    r = s.db._q("""SELECT COUNT(*) n, SUM(info LIKE '%brak trasy%' OR info LIKE '%zamrożon%' OR info LIKE '%insider%' OR status = 'error') nr
                    FROM sol_trades WHERE tg_id = ? AND leader_id = ? AND ts >= ?""", (uid, lid, now_ms() - 2 * DAY_MS))[0]
     return (r["nr"] or 0) / r["n"] if r["n"] and (r["nr"] or 0) >= 5 else 0.0
 

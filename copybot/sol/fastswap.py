@@ -111,7 +111,8 @@ async def curve(rpc, mint: str, background: bool = False) -> dict | None:
     if len(d) < 49:
         return None
     vt, vs, rt, rs, _ = struct.unpack_from("<5Q", d, 8)
-    return {"vt": vt, "vs": vs, "rt": rt, "rs": rs, "complete": bool(d[48])}
+    return {"vt": vt, "vs": vs, "rt": rt, "rs": rs, "complete": bool(d[48]),
+            "slot": int(((res or {}).get("context") or {}).get("slot") or 0)}
 
 
 FEE_BPS = 125  # opłaty Pump.fun (protokół + twórca) ok. 1,25% – liczymy ostrożnie

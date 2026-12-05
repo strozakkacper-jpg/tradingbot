@@ -41,7 +41,7 @@ def overview(s, u, lids: list[int]) -> dict[int, dict]:
                      (uid, now - DAY_MS, *lids)):
         skips.setdefault(r["leader_id"], Counter())[_reason(r["info"])] += r["n"]
     attempts = {r["leader_id"]: (r["n"], r["bad"] or 0) for r in s.db._q(
-        f"""SELECT leader_id, COUNT(*) n, SUM(info LIKE '%brak trasy%' OR info LIKE '%zamrożon%' OR status = 'error') bad
+        f"""SELECT leader_id, COUNT(*) n, SUM(info LIKE '%brak trasy%' OR info LIKE '%zamrożon%' OR info LIKE '%insider%' OR status = 'error') bad
             FROM sol_trades WHERE tg_id = ? AND ts >= ? AND leader_id IN ({q}) GROUP BY leader_id""",
         (uid, now - 2 * DAY_MS, *lids))}
     his_last = {-r["tg_id"]: r["t"] for r in s.db._q(
@@ -76,7 +76,7 @@ def overview(s, u, lids: list[int]) -> dict[int, dict]:
         n, bad = attempts.get(lid, (0, 0))
         if bad >= 5 and bad / n >= 0.5:
             issues.append({"level": "warn", "text": "🚫 większości jego zakupów nie da się skopiować "
-                                                    "(brak trasy / zamrożone tokeny / odrzucone przez sieć)"})
+                                                    "(brak trasy / zamrożone tokeny / insider / odrzucone przez sieć)"})
         sk = skips.get(lid, Counter())
         n_sk = sum(sk.values())
         top = sk.most_common(1)[0][0] if sk else None

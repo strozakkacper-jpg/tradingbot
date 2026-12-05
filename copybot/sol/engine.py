@@ -73,6 +73,7 @@ MIN_BUY = 1_000_000  # 0,001 SOL
 LIVE_MIN_BUY = 10_000_000  # 0,01 SOL – mniejsze zakupy na prawdziwych SOL zjadają opłaty i depozyt konta
 DUST_SOL = 0.0005  # resztka tokena warta mniej – spalamy i odzyskujemy depozyt konta (0,002 SOL)
 DAY_MS = 24 * 3600 * 1000
+INSIDER_S = 15  # zakup do tylu sekund po utworzeniu tokena = insider (twórca / wspólny zakup w bloku startu)
 
 
 def clamp_sell(amount_raw: int, out_raw: int, held: int) -> tuple[int, int]:
@@ -822,6 +823,9 @@ class SolEngine:
     async def guard_buy(self, u, sw: Swap, lead=None, allow_add: bool = False):
         """Bezpieczniki przed skopiowaniem zakupu: limit straty, filtry tradera, „nie dokupuj”, 🛡 ryzyko."""
         keys = u.keys()
+        why = await self.insider_reason(sw)
+        if why:
+            raise Skip(why)
         if lead is not None and "sol_min_hold" in keys and u["sol_min_hold"] > 0:
             hs = self.hold_stats(lead["id"])
             if hs["n"] >= 5 and hs["median_s"] is not None and hs["median_s"] < u["sol_min_hold"]:
@@ -1010,6 +1014,14 @@ class SolEngine:
             c = await asyncio.wait_for(F.curve(self.rpc, mint, background=bool(isinstance(u, dict) and u.get("lab"))), 3)
         except Exception:  # noqa: BLE001
             return None
+        if c and fallback is not None and fallback.slot and c.get("slot") and c["slot"] < fallback.slot:
+            await asyncio.sleep(0.4)  # stan krzywej sprzed zakupu tradera – czytamy jeszcze raz
+            try:
+                c = await asyncio.wait_for(F.curve(self.rpc, mint, background=bool(isinstance(u, dict) and u.get("lab"))), 3)
+            except Exception:  # noqa: BLE001
+                return None
+            if c and c.get("slot") and c["slot"] < fallback.slot and not self.is_live(u):
+                raise Skip("⏳ wycena sprzed ruchu tradera – takiej ceny nie dałoby się dostać, pomijam")
         if not c or c["complete"]:
             return None
         slip = int(u["sol_slippage_bps"])
@@ -1063,6 +1075,55 @@ class SolEngine:
         if mine and fallback is not None and fallback.slot:
             fill.lag_slots = max(mine - fallback.slot, 0)
         return await self._actual(fill, pub, mint, side, decimals, sol_raw, tok_raw)
+
+    @staticmethod
+    def _qslot(q: dict) -> int:
+        return int(((q.get("_raptor") or q) if isinstance(q, dict) else {}).get("contextSlot") or 0)
+
+    async def _after_trader(self, quote: dict, in_mint: str, out_mint: str, amount: int, u, sw: Swap) -> dict:
+        """Wycena musi pochodzić z bloku PO zakupie tradera. Świeża pula (np. utworzona w tym samym bloku) bywa
+        wyceniana przez agregator ze stanu sprzed jego zakupu – ćwiczenia „kupowały” wtedy po jego cenie, 3× taniej
+        niż dało się naprawdę (CTQg/P9RU 5.12: fikcyjne +80%). Odświeżamy; bez świeżej wyceny ćwiczenia pomijają."""
+        if not self._qslot(quote) or self._qslot(quote) >= sw.slot:
+            return quote
+        for delay in (0.4, 0.8):
+            await asyncio.sleep(delay)
+            try:
+                if "_raptor" in quote and self.raptor is not None:
+                    rq = await self.raptor.quote(in_mint, out_mint, amount, int(u["sol_slippage_bps"]))
+                    q = {"outAmount": rq["amountOut"], "_raptor": rq}
+                else:
+                    q = await self.jup.quote(in_mint, out_mint, amount, int(u["sol_slippage_bps"]), fresh=True)
+            except ChainError:
+                continue
+            if not self._qslot(q) or self._qslot(q) >= sw.slot:
+                return q
+        if not self.is_live(u):
+            raise Skip("⏳ wycena sprzed ruchu tradera (świeża pula) – takiej ceny nie dałoby się dostać, pomijam")
+        return quote  # prawdziwe SOL: i tak liczy się to, co naprawdę wejdzie (tolerancja ceny ochroni)
+
+    async def insider_reason(self, sw: Swap) -> str | None:
+        """🚩 Kupił w pierwszych sekundach po utworzeniu tokena – twórca albo wspólny zakup kilku portfeli w bloku
+        startu. Ich cena jest nieosiągalna dla kopii (wejdzie po wielokrotnie wyższej), a potem zrzucają na kupujących."""
+        if sw.side != "buy" or not sw.ts:
+            return None
+        try:
+            info = await asyncio.wait_for(self.jup.token_full(sw.mint), 3)
+        except Exception:  # noqa: BLE001
+            return None
+        created = ((info or {}).get("firstPool") or {}).get("createdAt") if isinstance(info, dict) else None
+        if not created:
+            return None
+        try:
+            from datetime import datetime
+            ts = datetime.fromisoformat(str(created).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+        age = sw.ts - ts
+        if 0 <= age <= INSIDER_S:
+            return (f"🚩 insider: kupił {age:.0f} s po utworzeniu tokena (twórca / wspólny zakup w bloku startu) – "
+                    "kopia weszłaby po wielokrotnie wyższej cenie")
+        return None
 
     def _jup_busy(self) -> bool:
         busy = getattr(self.jup, "busy", None)
@@ -1134,6 +1195,8 @@ class SolEngine:
                 if self.is_live(u) and self.pump is not None:  # świeży token z Pump.fun – zapasowa droga
                     return await self._live_pumpportal(u, side, mint, amount_raw, t0, t_recv, decimals)
                 raise Skip(f"brak trasy wymiany – Jupiter jeszcze nie obsługuje tego tokena ({e})") from e
+        if side == "buy" and fallback is not None and fallback.slot and self._acct(u):
+            quote = await self._after_trader(quote, in_mint, out_mint, amount_raw, u, fallback)
         out = int(quote["outAmount"])
         if not self.is_live(u) and self._acct(u):
             # ćwiczenia: poślizg taki, jak wychodzi na prawdziwych transakcjach (cena rusza się, zanim wejdziemy)
