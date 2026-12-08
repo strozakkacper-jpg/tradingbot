@@ -95,12 +95,10 @@ class Lab:
         left = 0
         for w, r in have.items():
             if r["active"] and w not in want:
-                # poza czołówką i nikt go nie kopiuje – po 3 dniach przestajemy nasłuchiwać (wyniki zostają)
-                if not r["left_at"]:
-                    self.s.db._q("UPDATE lab SET left_at = ? WHERE id = ?", (now, r["id"]))
-                elif now - r["left_at"] > 3 * DAY_MS:
-                    self.s.db._q("UPDATE lab SET active = 0 WHERE id = ?", (r["id"],))
-                    left += 1
+                # poza czołówką i nikt go nie kopiuje – od razu koniec nasłuchu (każdy portfel to zapytania do darmowych
+                # węzłów); wyniki zostają, a gdy wróci do czołówki – test trwa dalej
+                self.s.db._q("UPDATE lab SET active = 0, left_at = ? WHERE id = ?", (now, r["id"]))
+                left += 1
         self._wallets = (0.0, set())
         return added, left
 

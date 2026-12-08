@@ -316,7 +316,16 @@ class SolEngine:
         if not self.is_live(u):
             return {m: r for m, r in self.paper(u["tg_id"]).items() if m != SOL_MINT}
         pub, _ = self.wallet(u["tg_id"])
-        accs = await self.rpc.token_accounts(pub)
+        try:
+            accs = await self.rpc.token_accounts(pub)
+        except ChainError:
+            # pełna lista tokenów zablokowana (Helius odmawia, publiczne węzły blokują tę metodę) – tokeny kupione
+            # przez bota z bazy + ich salda lekkim zapytaniem o konta tokenów (działa na każdym węźle)
+            mints = [r["mint"] for r in self.db._q(
+                """SELECT DISTINCT mint FROM sol_trades WHERE tg_id = ? AND paper = 0 AND status = 'filled'
+                   AND side = 'buy' AND ts >= ?""", (u["tg_id"], now_ms() - 30 * DAY_MS))]
+            bal = await self.rpc.token_balances(pub, mints)
+            return {m: raw for m, raw in bal.items() if raw > 0 and m != SOL_MINT}
         self._dec.update({m: dec for m, (_, dec) in accs.items()})  # miejsca po przecinku bez pytania Jupitera
         return {m: raw for m, (raw, _) in accs.items() if m != SOL_MINT}
 
@@ -1361,7 +1370,11 @@ class SolEngine:
         if not self.is_live(u):
             return 0, 0.0
         pub, kp = self.wallet(u["tg_id"])
-        accs = await self.rpc.token_accounts_full(pub)
+        try:
+            accs = await self.rpc.token_accounts_full(pub)
+        except ChainError as e:
+            log.info("Sprzątanie pyłu %s: pominięte – węzeł nie podaje listy tokenów (%s)", u["tg_id"], str(e)[:80])
+            return 0, 0.0
         accs = [a for a in accs if a["mint"] != SOL_MINT and not a["frozen"]]
         if not accs:
             return 0, 0.0

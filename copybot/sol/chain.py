@@ -252,6 +252,29 @@ class Rpc:
                 log.info("Nie spalono pyłu: %s", e)
         return done
 
+    async def token_balances(self, owner: str, mints: list[str]) -> dict[str, int]:
+        """Salda wielu tokenów naraz – konta tokenów (adresy liczone lokalnie, obie wersje programu) jednym lekkim
+        zapytaniem na 100 kont. Bez ciężkiej „pełnej listy tokenów”, którą darmowe węzły blokują."""
+        pairs = []
+        for m in mints:
+            for p in TOKEN_PROGRAMS:
+                try:
+                    pairs.append((m, ata_address(owner, m, p)))
+                except (ValueError, TypeError):
+                    pass
+        out: dict[str, int] = {}
+        for i in range(0, len(pairs), 100):
+            chunk = pairs[i:i + 100]
+            res = await self.call("getMultipleAccounts", [[a for _, a in chunk], {"encoding": "base64",
+                                                                                   "commitment": "processed"}])
+            for (m, _), v in zip(chunk, res.get("value") or []):
+                if not v:
+                    continue
+                data = base64.b64decode(v["data"][0])
+                if len(data) >= 72:
+                    out[m] = out.get(m, 0) + int.from_bytes(data[64:72], "little")
+        return out
+
     async def token_balance(self, owner: str, mint: str) -> int:
         """Ile tokena ma portfel. Lekkie zapytanie o konto tokena (adres liczony lokalnie, obie wersje programu
         tokenów naraz); tylko gdy takiego konta nie ma – pełna lista tokenów (z pamięci kilku sekund)."""

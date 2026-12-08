@@ -2521,3 +2521,29 @@ def test_reset_demo_v4_disables_fake_lab_trader(tmp_path, monkeypatch):
     it = [x for x in saved_list(s, OWNER) if x["wallet"] == WALLET][0]
     assert it["status"] != "copy" and it["name"].startswith("🚩 insider")
     assert s.sol.paper(OWNER).get("So11111111111111111111111111111111111111112") == 2 * 10**9
+
+
+def test_holdings_without_full_token_list(tmp_path):
+    import base64 as b64
+    from copybot.sol.chain import ChainError, ata_address
+    s, ctx, sent = ready(tmp_path)
+    s.sol.wallet(OWNER)
+    s.db.update_user(OWNER, sol_live=1)
+    u = s.db.get_user(OWNER)
+    pub, _ = s.sol.wallet(OWNER)
+    mint = "2cHbrFdA3qHPA6gcoeg9qxs5CrWCkSZ7DbuE91zCZYWM"
+    s.sol.record(OWNER, None, None, "buy", mint, 0.1, 5, "filled", "x", False)
+
+    async def blocked(owner, max_age=3.0):
+        raise ChainError("getTokenAccountsByOwner: Request blocked")
+    ata = ata_address(pub, mint, "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+
+    async def call(method, params=None, background=False):
+        assert method == "getMultipleAccounts"
+        data = bytes(64) + (5_000_000).to_bytes(8, "little") + bytes(93)
+        return {"value": [{"data": [b64.b64encode(data).decode(), "base64"]} if a == ata else None for a in params[0]]}
+    s.sol.rpc.token_accounts = blocked
+    s.sol.rpc.call = call
+    from copybot.sol.chain import Rpc
+    s.sol.rpc.token_balances = Rpc.token_balances.__get__(s.sol.rpc)
+    assert asyncio.run(s.sol.holdings(u)) == {mint: 5_000_000}
