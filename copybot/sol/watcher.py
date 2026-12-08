@@ -84,12 +84,14 @@ class SolWatcher:
                     continue
                 wallets = [w for w in self.get_wallets() if self.is_followed(w)]
                 t_cycle = time.monotonic()
+                errs = 0
                 for w in wallets:
                     try:
                         sigs = await self.rpc.call("getSignaturesForAddress",
                                                    [w, {"limit": 5, "commitment": "confirmed"}], background=True)
-                    except Exception:  # noqa: BLE001
-                        sigs = []
+                    except Exception as e:  # noqa: BLE001
+                        sigs, errs = [], errs + 1
+                        self._poll_err = str(e)[:140]
                     now = time.time()
                     for x in reversed(sigs or []):
                         bt = x.get("blockTime")
@@ -98,6 +100,11 @@ class SolWatcher:
                             asyncio.create_task(self._handle_sig(w, x["signature"],
                                                                  time.monotonic() - max(now - bt, 0)))
                     await asyncio.sleep(0.25)
+                if time.monotonic() - getattr(self, "_poll_logged", 0) > 300:
+                    self._poll_logged = time.monotonic()
+                    log.info("🛟 Odpytywanie traderów: %d portfeli, nowe ruchy łącznie %d, błędy w cyklu %d%s, "
+                             "nieudane pobrania transakcji %d", len(wallets), self.polled, errs,
+                             f" ({getattr(self, '_poll_err', '')})" if errs else "", self.stats.get("fetch_failed", 0))
                 await asyncio.sleep(max(10 - (time.monotonic() - t_cycle), 1))
             except asyncio.CancelledError:
                 raise
@@ -319,6 +326,7 @@ class SolWatcher:
         if not self._first(wallet, sig):
             return
         tx = None
+        last_err = None
         async with self._fetch_sem:
             for delay in (0, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2):  # zwykle wystarcza pierwsza próba
                 if delay:
@@ -327,9 +335,16 @@ class SolWatcher:
                     # portfel tylko z 🧪 laboratorium → zapytanie przez darmowe węzły (limit Helius dla prawdziwych kopii)
                     tx = await self.rpc.transaction(sig, background=not self.is_followed(wallet))
                 except Exception as e:  # noqa: BLE001
+                    last_err = e
                     log.debug("getTransaction %s: %s", sig, e)
                 if tx:
                     break
+        if not tx:
+            self.stats["fetch_failed"] = self.stats.get("fetch_failed", 0) + 1
+            if self.is_followed(wallet):
+                # ruch kopiowanego tradera przepadł – to MUSI być widać w logach (wcześniej ginął po cichu)
+                log.warning("Solana %s: nie pobrano transakcji %s (%s)", wallet[:6], sig[:10],
+                            str(last_err)[:140] if last_err else "brak w węźle")
         await self._emit(wallet, parse_swap(tx, wallet), t_recv)
 
     async def _emit(self, wallet: str, swap: Swap | None, t_recv: float):
