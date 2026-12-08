@@ -149,11 +149,23 @@ class SolWatcher:
             pending: dict[int, str] = {}
             req_id = 0
 
+            sub_fail: dict[str, tuple[float, int]] = {}  # portfel → (kiedy ostatnio nie wyszło, ile razy z rzędu)
+            failed_here = 0
+
             async def sync():
                 nonlocal req_id
                 want = self.get_wallets()
+                if self.mode == "zapasowy":
+                    # darmowy węzeł nie uniesie wszystkich subskrypcji – tylko traderzy, których ktoś naprawdę kopiuje
+                    want = {w for w in want if self.is_followed(w)}
                 have = set(subs.values()) | set(pending.values())
-                for w in want - have:
+                now = time.monotonic()
+                # najpierw kopiowani przez ludzi, potem 🧪 laboratorium; nieudane – coraz rzadziej (1 → 10 min)
+                todo = sorted(want - have, key=lambda w: not self.is_followed(w))
+                for w in todo:
+                    at, n = sub_fail.get(w, (0.0, 0))
+                    if n and now - at < min(60 * 2 ** (n - 1), 600):
+                        continue
                     req_id += 1
                     pending[req_id] = w
                     if enhanced:
@@ -196,13 +208,24 @@ class SolWatcher:
                 data = json.loads(msg.data)
                 if "id" in data and data["id"] in pending:
                     w = pending.pop(data["id"])
-                    if "result" in data:
+                    if data.get("result") is not None:
                         subs[data["result"]] = w
+                        sub_fail.pop(w, None)
                     elif enhanced:  # plan Helius bez Enhanced WebSocket – przechodzimy na zapasową ścieżkę
                         self.enhanced_failed = True
                         raise ConnectionError(f"Helius Enhanced WebSocket niedostępny: {data.get('error')}")
                     else:
-                        log.warning("Nie zasubskrybowano %s: %s", w, data.get("error"))
+                        n = sub_fail.get(w, (0.0, 0))[1] + 1
+                        sub_fail[w] = (time.monotonic(), n)
+                        failed_here += 1
+                        if n == 1:
+                            log.warning("Nie zasubskrybowano %s: %s", w[:8], str(data.get("error") or data)[:160])
+                        if self.mode == "zapasowy" and failed_here >= 10 and len(self.FALLBACK_WS_LIST) > 1:
+                            # ten zapasowy węzeł odrzuca subskrypcje – następny z listy
+                            self.FALLBACK_WS_LIST.append(self.FALLBACK_WS_LIST.pop(0))
+                            self.FALLBACK_WS = self.FALLBACK_WS_LIST[0]
+                            raise ConnectionError("zapasowy węzeł odrzuca subskrypcje – przechodzę na "
+                                                  + self.FALLBACK_WS.split("//")[-1].split("/")[0])
                     continue
                 method = data.get("method")
                 if method == "transactionNotification":

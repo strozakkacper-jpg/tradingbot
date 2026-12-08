@@ -388,12 +388,10 @@ def test_demo_fallback_at_trader_price_when_no_route(tmp_path):
     # token z Pump.fun bez trasy, a PumpPortal nie działa – na prawdziwych SOL nie da się kupić, więc i tu pomijamy
     res = asyncio.run(s.sol.on_swap(WALLET, dataclasses.replace(swap("buy", 0.1, "pX"), mint=PUMP), time.monotonic()))
     assert res.get("skipped") == 1 and PUMP not in s.sol.paper(OWNER)
-    # PumpPortal działa – po cenie tradera (na prawdziwych SOL kupimy go przez PumpPortal)
+    # nawet gdy PumpPortal działa – ćwiczenia NIGDY po cenie tradera (jego cena jest dla kopii nieosiągalna)
     s.sol._pump_ok = time.time()
     res = asyncio.run(s.sol.on_swap(WALLET, dataclasses.replace(swap("buy", 0.1, "p0"), mint=PUMP), time.monotonic()))
-    # trader: 1 SOL za 1000 jednostek → 0,05 SOL = 50 jednostek, −2% = 49
-    assert res["filled"] == 1 and s.sol.paper(OWNER)[PUMP] == 49
-    assert "po cenie tradera" in s.sol.history(OWNER)[0]["info"]
+    assert res.get("skipped") == 1 and PUMP not in s.sol.paper(OWNER)
     s.db.update_user(OWNER, sol_live=1)  # na prawdziwych SOL bez trasy – pomijamy
     res = asyncio.run(s.sol.on_swap(WALLET, swap("buy", 0.1, "s2"), time.monotonic()))
     assert res.get("skipped") == 1 or res.get("error") == 1
@@ -1479,14 +1477,13 @@ def test_demo_realism_unroutable_tokens(tmp_path):
         asyncio.run(s.sol.execute(u, "buy", PUMP, 50_000_000, decimals=6, fallback=pbuy))
     import time as _t
     s.sol._pump_ok = _t.time()
-    f = asyncio.run(s.sol.execute(u, "buy", PUMP, 50_000_000, decimals=6, fallback=pbuy))
+    with pytest.raises(Exception, match="brak trasy"):  # ćwiczenia nigdy po cenie tradera
+        asyncio.run(s.sol.execute(u, "buy", PUMP, 50_000_000, decimals=6, fallback=pbuy))
+    # portfel wzorcowy tradera (ujemne id) – tak, po jego cenie (to jego wynik, nie kopii)
+    ref = {"tg_id": -12345, "sol_live": 0, "sol_slippage_bps": 1500}
+    s.sol.paper_apply(-12345, {SOL_MINT: 10 * 10**9})
+    f = asyncio.run(s.sol.execute(ref, "buy", PUMP, 50_000_000, decimals=6, fallback=pbuy))
     assert f.note == "po cenie tradera"
-    # sprzedaż, gdy trader sprzedał za USDC – po jego cenie przeliczonej na SOL
-    held = s.sol.paper(OWNER)[PUMP]
-    usell = dataclasses.replace(swap("sell", 0.5, "z3"), mint=PUMP, quote_symbol="USDC", quote_amount=60.0, token_raw=held)
-    s.sol.jup.prices = lambda m: asyncio.sleep(0, {SOL_MINT: 120.0})
-    f = asyncio.run(s.sol.execute(u, "sell", PUMP, held, decimals=6, fallback=usell))
-    assert abs(f.sol - 0.5 * 0.98) < 0.01  # 60 USDC / 120 = 0,5 SOL, minus 2%
     # zablokowana pozycja w tokenie bez trasy → zamknięta po cenie rynkowej (jednorazowo)
     s.sol.paper_apply(OWNER, {STOCK: 3_000_000})
     s.sol.record(OWNER, None, None, "buy", STOCK, 0.05, 3, "filled", "x", True)
@@ -2510,3 +2507,17 @@ def test_credibility_calibration_and_stale_sell(tmp_path):
                                       fallback=dataclasses.replace(swap("sell", 1.0, "ss1"), slot=10)))
     finally:
         E.asyncio.sleep = real
+
+
+def test_reset_demo_v4_disables_fake_lab_trader(tmp_path, monkeypatch):
+    from copybot.sol import autopilot as AP
+    from copybot.sol.api import saved_list
+    s, ctx, sent = ready(tmp_path)
+    s.sol.wallet(OWNER)
+    s.db.save_wallets(OWNER, [(WALLET, "🧪 Lab #1 (+170% kopia)", None)], "lab")
+    s.db.follow(OWNER, s.db.create_leader("🧪 Lab #1 (+170% kopia)", "sol", OWNER, "active", wallet=WALLET), True)
+    monkeypatch.setattr(AP, "candidates", lambda s, why=None, use_lab=True: [])
+    asyncio.run(AP.reset_demo_v4_once(SimpleNamespace(application=ctx.application)))
+    it = [x for x in saved_list(s, OWNER) if x["wallet"] == WALLET][0]
+    assert it["status"] != "copy" and it["name"].startswith("🚩 insider")
+    assert s.sol.paper(OWNER).get("So11111111111111111111111111111111111111112") == 2 * 10**9

@@ -117,9 +117,17 @@ class Rpc:
                 return await self._call(method, params, self.fallback, attempts=2)
             return await self._call(method, params, self.url)
         except ChainError as e:
-            if "limit zapytań RPC" not in str(e) and "brak połączenia z RPC" not in str(e):
+            blocked = "blocked" in str(e).lower() or "not allowed" in str(e).lower()  # np. Helius: „Request blocked”
+            if "limit zapytań RPC" not in str(e) and "brak połączenia z RPC" not in str(e) and not blocked:
                 raise
             if not self.fallbacks:
+                raise
+            if blocked:  # ta jedna metoda zablokowana u głównego – tylko to zapytanie zapasowym, bez przełączania
+                for url in list(self.fallbacks):
+                    try:
+                        return await self._call(method, params, url, attempts=2)
+                    except ChainError:
+                        continue
                 raise
             if not degraded:
                 self._mark_degraded(method)
@@ -264,10 +272,10 @@ class Rpc:
                 return total
         try:  # rzadko: tokeny na koncie innym niż standardowe
             return (await self.token_accounts(owner, max_age=10)).get(mint, (0, 0))[0]
-        except ChainError as e:
-            if "could not find mint" in str(e):
-                return 0
-            raise
+        except ChainError:
+            # brak standardowego konta tokena = prawie na pewno go nie masz; pełna lista bywa blokowana przez węzły
+            # („Request blocked”) – to nie może przerywać kopii
+            return 0
 
     async def transaction(self, sig: str, background: bool = False) -> dict | None:
         return await self.call("getTransaction", [sig, {"encoding": "jsonParsed", "commitment": "confirmed",

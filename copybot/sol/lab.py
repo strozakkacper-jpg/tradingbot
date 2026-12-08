@@ -25,7 +25,7 @@ from .parser import LAMPORTS, SOL_MINT, Swap
 log = logging.getLogger(__name__)
 
 LAB_BASE = 1_000_000_000          # konta testowe: tg_id = -(LAB_BASE + id) – nie mieszają się z ludźmi ani wzorcami
-LAB_SIZE = int(os.getenv("LAB_SIZE", "25"))  # ilu z czołówki testujemy naraz
+LAB_SIZE = int(os.getenv("LAB_SIZE", "12"))  # ilu z czołówki testujemy naraz (darmowe węzły nie uniosą więcej)
 BUY = 100_000_000                 # 0,1 SOL na każdy jego zakup – traderzy porównywalni niezależnie od jego kwot
 START = 1000 * LAMPORTS           # wirtualne saldo konta testowego (nigdy nie brakuje)
 PER_HOUR = int(os.getenv("LAB_PER_HOUR", "30"))  # maks. kopii testowych jednego tradera na godzinę
@@ -315,12 +315,12 @@ async def lab_stats_job(ctx):
 
 
 async def lab_reset_once(ctx):
-    """Jednorazowo (5.12): wyniki laboratorium od zera – były skażone wejściami po nieosiągalnej cenie (wycena sprzed
-    zakupu insidera w bloku utworzenia tokena), np. „Lab #1 +170%”."""
+    """Jednorazowo (8.12, v2): wyniki laboratorium od zera – były skażone wejściami po nieosiągalnej cenie (wycena po
+    cenie insidera dla świeżej puli bez trasy), np. „Lab #1 +170%”."""
     s = ctx.application.bot_data["svc"]
-    if s.db.get_state("lab_reset_v1"):
+    if s.db.get_state("lab_reset_v2"):
         return
-    s.db.set_state("lab_reset_v1", str(now_ms()))
+    s.db.set_state("lab_reset_v2", str(now_ms()))
     s.db._q("DELETE FROM sol_trades WHERE tg_id <= ?", (-LAB_BASE,))
     s.db._q("DELETE FROM sol_paper WHERE tg_id <= ?", (-LAB_BASE,))
     s.db._q("DELETE FROM lab_events")

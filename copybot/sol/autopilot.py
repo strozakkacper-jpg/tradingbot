@@ -658,3 +658,43 @@ async def reset_demo_v3_once(ctx):
         except Exception:  # noqa: BLE001
             log.exception("Ćwiczenia od nowa v3 %s", uid)
     log.info("Ćwiczenia od nowa (v3, 2 SOL): %d kont", n)
+
+
+async def reset_demo_v4_once(ctx):
+    """Jednorazowo (8.12): ćwiczenia od nowa (2 SOL) – fikcyjne ~+0,7 SOL z 93Ya/Cqsf (świeże pule bez trasy wyceniane
+    po cenie insidera); trader „🧪 Lab #1 (+170% kopia)” (insider z bloku utworzenia tokena) wyłączony u wszystkich,
+    autopilot uzupełnia skład."""
+    s = ctx.application.bot_data["svc"]
+    if not getattr(s, "sol", None) or s.db.get_state("reset_demo_v4"):
+        return
+    s.db.set_state("reset_demo_v4", str(now_ms()))
+    from .api import saved_list, switch
+    for u in s.db._q("SELECT u.* FROM users u JOIN sol_wallets w ON w.tg_id = u.tg_id WHERE u.approved = 1"):
+        uid = u["tg_id"]
+        try:
+            fake = [it for it in saved_list(s, uid) if it["status"] == "copy" and "+170% kopia" in (it["name"] or "")]
+            for it in fake:
+                switch(s, uid, it["wallet"], False)
+                s.db._q("UPDATE sol_saved SET name = ?, priority = 0 WHERE tg_id = ? AND wallet = ?",
+                        (f"🚩 insider {it['wallet'][:4]}", uid, it["wallet"]))
+            s.db.update_user(uid, sol_paper_start=2.0)
+            s.sol.paper_reset(uid)
+            s.db._q("DELETE FROM sol_equity WHERE tg_id = ? AND paper = 1", (uid,))
+            live = s.sol.is_live(u)
+            if not live:
+                s.db.update_user(uid, session_sol0=2.0, session_start=now_ms() if u["active"] else u["session_start"])
+            res = rotate(s, s.db.get_user(uid), 2.0 if not live else 0.1) if u["sol_autopilot"] else {"on": [], "off": []}
+            if res["on"]:
+                autocfg.apply(s, s.db.get_user(uid), 2.0 if not live else 0.1)
+            log.info("8.12 %s: wyłączony insider %d, ćwiczenia od nowa, nowi traderzy %s", uid, len(fake), res["on"])
+            if not live:
+                await s.sol.say(s.db.get_user(uid), "auto",
+                                "🧪 <b>ĆWICZENIA OD NOWA – 2 SOL</b>\nZysk ~+0,7 SOL z 6.12 (tokeny 93Ya i Cqsf) był "
+                                "nieprawdziwy: świeże pule bez trasy wymiany ćwiczenia liczyły po cenie insidera, której "
+                                "prawdziwe pieniądze nie dostaną. Od teraz bez trasy = bez transakcji, a insiderzy są "
+                                "wykrywani także dla tokenów sprzed kilku sekund.\n"
+                                + ("🚩 Wyłączony trader „Lab #1 (+170%)” – to wspólnik twórcy tokenów, kupuje w bloku "
+                                   "ich utworzenia.\n" if fake else "")
+                                + (f"🟢 Nowi: {html.escape(', '.join(res['on']))}" if res["on"] else ""))
+        except Exception:  # noqa: BLE001
+            log.exception("Naprawa 8.12 %s", uid)

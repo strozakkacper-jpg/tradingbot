@@ -1123,12 +1123,23 @@ class SolEngine:
         except Exception:  # noqa: BLE001
             return None
         created = ((info or {}).get("firstPool") or {}).get("createdAt") if isinstance(info, dict) else None
-        if not created:
-            return None
-        try:
-            from datetime import datetime
-            ts = datetime.fromisoformat(str(created).replace("Z", "+00:00")).timestamp()
-        except ValueError:
+        ts = None
+        if created:
+            try:
+                from datetime import datetime
+                ts = datetime.fromisoformat(str(created).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                ts = None
+        if ts is None:
+            # Jupiter nie zna jeszcze tokena (ma kilka sekund) – czas utworzenia z jego pierwszej transakcji w sieci
+            try:
+                sigs = await asyncio.wait_for(self.rpc.call("getSignaturesForAddress", [sw.mint, {"limit": 300}],
+                                                            background=True), 4)
+            except Exception:  # noqa: BLE001
+                sigs = None
+            if sigs and len(sigs) < 300 and sigs[-1].get("blockTime"):
+                ts = sigs[-1]["blockTime"]
+        if ts is None:
             return None
         age = sw.ts - ts
         if 0 <= age <= INSIDER_S:
@@ -1204,7 +1215,9 @@ class SolEngine:
                 # prawdziwe SOL chwilę później) – stąd fikcyjne 5 → 400 SOL. Bez działającej drogi: pominięte jak na
                 # prawdziwych (zakup), a sprzedaż zostaje pozycją bez trasy (💀 martwy token, jeśli tak zostanie).
                 pump_ok = time.time() - self.__dict__.get("_pump_ok", 0) < 6 * 3600
-                if not self.is_live(u) and pump_ok and fallback and fallback.token_raw > 0 and is_launchpad(mint):
+                # ćwiczenia i 🧪 laboratorium NIGDY po cenie tradera (5–6.12: świeże pule bez trasy → „zakup” po cenie
+                # insidera, 3× taniej niż prawdziwe SOL); po jego cenie liczy tylko portfel wzorcowy tradera
+                if not self._acct(u) and pump_ok and fallback and fallback.token_raw > 0 and is_launchpad(mint):
                     per = await self._trader_price(fallback)
                     if per:
                         return self._paper_at_trader_price(u, side, mint, amount_raw, fallback, t0, decimals, per)

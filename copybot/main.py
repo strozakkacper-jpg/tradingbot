@@ -150,6 +150,7 @@ async def post_init(app: Application):
             (sol_autopilot.fix_dec3_once, 150),                    # 3.12: maks. 10%/rezerwa na ćwiczeniach + rotacja
             (sol_lab.lab_reset_once, 60),                          # 5.12: laboratorium od zera (skażone wyniki)
             (sol_autopilot.reset_demo_v3_once, 75),                # 5.12: ćwiczenia od nowa (fikcyjne +1 SOL)
+            (sol_autopilot.reset_demo_v4_once, 90),                # 8.12: ćwiczenia od nowa, insider „Lab #1” wyłączony
         ):
             app.job_queue.run_once(job, delay)
     app.job_queue.run_daily(daily_report_job, dt.time(cfg.daily_report_hour, 0, tzinfo=ZoneInfo(cfg.timezone)))
