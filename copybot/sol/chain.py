@@ -254,7 +254,7 @@ class Rpc:
 
     async def token_balances(self, owner: str, mints: list[str]) -> dict[str, int]:
         """Salda wielu tokenów naraz – konta tokenów (adresy liczone lokalnie, obie wersje programu) jednym lekkim
-        zapytaniem na 100 kont. Bez ciężkiej „pełnej listy tokenów”, którą darmowe węzły blokują."""
+        zapytaniem na 10 kont. Bez ciężkiej „pełnej listy tokenów”, którą darmowe węzły blokują."""
         pairs = []
         for m in mints:
             for p in TOKEN_PROGRAMS:
@@ -263,8 +263,8 @@ class Rpc:
                 except (ValueError, TypeError):
                     pass
         out: dict[str, int] = {}
-        for i in range(0, len(pairs), 100):
-            chunk = pairs[i:i + 100]
+        for i in range(0, len(pairs), 10):  # darmowe węzły (np. PublicNode) przyjmują maks. 10 kont naraz
+            chunk = pairs[i:i + 10]
             res = await self.call("getMultipleAccounts", [[a for _, a in chunk], {"encoding": "base64",
                                                                                    "commitment": "processed"}])
             for (m, _), v in zip(chunk, res.get("value") or []):
