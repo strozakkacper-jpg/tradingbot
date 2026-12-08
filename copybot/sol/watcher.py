@@ -73,7 +73,41 @@ class SolWatcher:
         "SOL_WS_FALLBACK", "wss://api.mainnet-beta.solana.com,wss://solana-rpc.publicnode.com").split(",") if u.strip()]
     FALLBACK_WS = FALLBACK_WS_LIST[0] if FALLBACK_WS_LIST else ""
 
+    async def _poll_loop(self):
+        """🛟 Gdy nasłuch idzie przez zapasowy (publiczny) węzeł albo nie ma połączenia: co ~10 s ostatnie transakcje
+        każdego KOPIOWANEGO tradera. Publiczny WebSocket przyjmuje subskrypcje, ale gubi większość powiadomień
+        (8.12: 6–13 ruchów/h zamiast ~160) – odpytywanie nie zgubi żadnego (duplikaty odpadają w _first)."""
+        while True:
+            try:
+                if self.mode != "zapasowy" and self.connected:
+                    await asyncio.sleep(5)
+                    continue
+                wallets = [w for w in self.get_wallets() if self.is_followed(w)]
+                t_cycle = time.monotonic()
+                for w in wallets:
+                    try:
+                        sigs = await self.rpc.call("getSignaturesForAddress",
+                                                   [w, {"limit": 5, "commitment": "confirmed"}], background=True)
+                    except Exception:  # noqa: BLE001
+                        sigs = []
+                    now = time.time()
+                    for x in reversed(sigs or []):
+                        bt = x.get("blockTime")
+                        if x.get("err") is None and bt and now - bt < 300 and (w, x["signature"]) not in self._seen:
+                            self.polled += 1
+                            asyncio.create_task(self._handle_sig(w, x["signature"],
+                                                                 time.monotonic() - max(now - bt, 0)))
+                    await asyncio.sleep(0.25)
+                await asyncio.sleep(max(10 - (time.monotonic() - t_cycle), 1))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log.debug("Odpytywanie traderów: %s", e)
+                await asyncio.sleep(10)
+
     async def run(self):
+        self.polled = 0
+        asyncio.create_task(self._poll_loop())
         backoff = 1
         refused = 0  # odmowy z rzędu (429) głównego węzła
         self.fallback_until = 0.0

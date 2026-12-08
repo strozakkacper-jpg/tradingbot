@@ -2547,3 +2547,30 @@ def test_holdings_without_full_token_list(tmp_path):
     from copybot.sol.chain import Rpc
     s.sol.rpc.token_balances = Rpc.token_balances.__get__(s.sol.rpc)
     assert asyncio.run(s.sol.holdings(u)) == {mint: 5_000_000}
+
+
+def test_watcher_polls_followed_wallets_on_fallback():
+    from copybot.sol.watcher import SolWatcher
+    handled = []
+
+    class R:
+        async def call(self, method, params=None, background=False):
+            assert method == "getSignaturesForAddress" and background
+            return [{"signature": "S1", "err": None, "blockTime": int(time.time()) - 5}]
+    w = SolWatcher("wss://x", "", R(), None, lambda: {"A", "LAB"}, None)
+    w.is_followed = lambda x: x == "A"
+    w.mode, w.connected, w.polled = "zapasowy", True, 0
+
+    async def hs(wallet, sig, t):
+        handled.append((wallet, sig))
+    w._handle_sig = hs
+
+    async def scenario():
+        task = asyncio.create_task(w._poll_loop())
+        for _ in range(20):
+            await asyncio.sleep(0.05)
+            if handled:
+                break
+        task.cancel()
+    asyncio.run(scenario())
+    assert handled == [("A", "S1")]   # tylko kopiowany przez ludzi, laboratorium nie
