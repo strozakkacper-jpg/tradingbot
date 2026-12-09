@@ -384,7 +384,7 @@ def own_amount(fr) -> dict:
 
 
 async def state(s, u) -> dict:
-    from .axiom import GLOSSARY, HELP, portfolio, sol_leaders
+    from .axiom import GLOSSARY, GLOSSARY_EN, HELP, HELP_EN, portfolio, sol_leaders
     se = s.sol
     uid = u["tg_id"]
     se.wallet(uid)
@@ -445,7 +445,7 @@ async def state(s, u) -> dict:
         "watcher": {k: v for k, v in adm.watcher_status(s).items() if k in ("connected", "watched", "last_swap")},
         "last_leader_move": last_leader_move(s, uid),
         "default_amount": mode_txt(u["sol_buy_mode"], u["sol_buy"], u["sol_pct"], u["sol_mult"]),
-        "help": HELP, "glossary": GLOSSARY, "lab_enabled": getattr(se, "lab", None) is not None,
+        "help": HELP, "glossary": GLOSSARY, "help_en": HELP_EN, "glossary_en": GLOSSARY_EN, "lab_enabled": getattr(se, "lab", None) is not None,
     }
 
 

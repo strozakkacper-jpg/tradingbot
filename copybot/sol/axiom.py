@@ -269,6 +269,40 @@ GLOSSARY = """📖 <b>Słowniczek</b>
 <b>Sesja</b> – czas od ▶️ włączenia do ⏸ wyłączenia kopiowania; po niej dostajesz raport."""
 
 
+HELP_EN = """❓ <b>How it works – in 4 steps</b>
+
+<b>1. You pick a trader.</b> On Solana every wallet is public – you can see what everyone buys. Find someone who earns well (e.g. on gmgn.ai, kolscan.io or in Axiom) and copy their wallet address.
+
+<b>2. You add them to the bot.</b> ➕ Add wallet → paste the address. You can add several traders at once – the bot copies all of them simultaneously.
+
+<b>3. You decide how much to play.</b> ⚙️ Settings: a fixed amount (e.g. 0.05 SOL per buy) or a % of the trader's amount (e.g. 10%: he buys for 5 SOL, you for 0.5 SOL). You can set a different amount for each trader on their card.
+
+<b>4. You turn on ▶️ copying.</b> From now on, when the trader buys something, the bot buys the same within a fraction of a second for your amount. When he sells – you sell the same part. You get a notification about every move, and after turning it off – a report of how much you earned.
+
+🧪 <b>Practice</b>: at the start the bot plays with virtual SOL – you test a trader with no risk. When you like the results, switch to 💰 real money (deposit SOL to your address from “👛 Wallet”).
+
+🛑 <b>Safety limits</b>: max. amount per buy, automatic selling at a profit or loss, skipping late copies.
+
+⚠️ Memecoins are a very risky game – even a good trader can have a losing streak. Play only with money you can afford to lose."""
+
+GLOSSARY_EN = """📖 <b>Glossary</b>
+
+<b>SOL</b> – the currency of the Solana network. You buy tokens with it.
+<b>Token / memecoin</b> – a “joke” cryptocurrency; prices can jump ×10 or drop to zero within minutes.
+<b>Wallet (address)</b> – an account on the Solana network, e.g. 7xKX…AsU. Everyone can see what happens on it.
+<b>Trader / leader</b> – the person whose moves you copy.
+<b>Position</b> – a token you've bought and haven't sold yet.
+<b>Profit/loss (PnL)</b> – how much the value of what you bought has changed.
+<b>Market cap (MC)</b> – what the whole token is worth (price × total number of tokens).
+<b>Liquidity</b> – how much money is in the swap pool. Low liquidity = hard to sell without a big price drop.
+<b>Holders</b> – how many wallets hold this token.
+<b>Price tolerance (slippage)</b> – how much the price may change before the buy goes through.
+<b>Take-profit</b> – automatic selling when you earn e.g. +100%.
+<b>Stop-loss</b> – automatic selling when you're down e.g. −30%, so you don't lose more.
+<b>Practice (demo)</b> – playing with virtual SOL, no risk.
+<b>Session</b> – the time from ▶️ turning copying on to ⏸ turning it off; afterwards you get a report."""
+
+
 def _feed_line(s, r) -> str:
     sym = html.escape(r["symbol"] or short(r["mint"]))
     t = hhmm(s, r["ts"])
