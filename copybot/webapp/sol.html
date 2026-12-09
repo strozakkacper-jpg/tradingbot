@@ -1888,6 +1888,7 @@ function adminTab() {
     ${W.error && !W.connected ? `<div class="warn">Ostatni błąd: ${esc(W.error)}</div>` : ''}
     ${timingHtml(ADMIN.timing)}
     <button class="btn ${ADMIN.paused ? 'g' : 'r'}" style="margin-top:10px" onclick="adminPause(${!ADMIN.paused})">${ADMIN.paused ? '▶️ Wznów kopiowanie wszystkim' : '⏸ Wstrzymaj kopiowanie wszystkim'}</button>
+    <button class="btn ghost" style="margin-top:8px" onclick="adminShowcase()">🎭 Konto pokazowe (Twoje ćwiczenia, np. $20 000 + pozycje)</button>
   </div>
   <div class="kpi" style="margin-bottom:10px">
     <div class="stat"><div class="mut tiny">Osoby</div><div class="v">${T.users}</div></div>
@@ -1959,6 +1960,16 @@ function admIssues() {
 async function loadAdmin(manual) {
   try { ADMIN = await api('/api/sol/admin/users'); ADM_AT = Date.now(); if (manual) toast('Odświeżono', 900); } catch (e) { toast('⚠️ ' + e.message); }
   if (TAB === 'admin' && !SHEET) render();
+}
+async function adminShowcase() {
+  const v = prompt('Saldo konta pokazowego w USD (Twoje ćwiczenia – obecne ćwiczenia zostaną wyzerowane):', '20000');
+  if (!v) return;
+  const usd = Number(String(v).replace(/[^0-9.]/g, ''));
+  if (!usd) return toast('Podaj kwotę');
+  if (!await confirmBox(`Ustawić Twoje ćwiczenia na ≈ $${usd.toLocaleString('pl-PL')} i kupić kilka popularnych tokenów po cenach rynkowych? Plakietka „🧪 Ćwiczenia” zostaje.`)) return;
+  const r = await act('admin_showcase', {usd}, {reload: false, quiet: true});
+  if (r && r.msg) toast(r.msg, 5000);
+  load();
 }
 async function adminPause(on) {
   if (on && !await confirmBox('Wstrzymać kopiowanie WSZYSTKIM? Bot przestanie kupować i sprzedawać za kogokolwiek, dopóki nie wznowisz.')) return;

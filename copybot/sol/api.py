@@ -739,6 +739,38 @@ async def action(s, u, body: dict) -> dict:
         s.db.update_user(uid, sol_autocfg=int(bool(auto)))
         return {"msg": "✨ Ustawione pod Twoje saldo", "text": p["text"], "values": p["values"], "warn": p["warn"],
                 "auto": bool(auto)}
+    if act == "admin_showcase":
+        # 🎭 konto pokazowe: TWOJE ćwiczenia z wirtualnym saldem (np. $20 000) i kilkoma pozycjami kupionymi po
+        # prawdziwych cenach rynkowych – do pokazania aplikacji. Plakietka „🧪 Ćwiczenia” zostaje, wynik liczony
+        # uczciwie od nowego salda (bez dorabianej historii), konta innych osób i prawdziwe SOL bez zmian.
+        if uid not in admin_ids(s):
+            raise ApiError("Tylko dla administratora")
+        if se.is_live(u):
+            raise ApiError("Działa tylko na ćwiczeniach – przełącz swoje konto na 🧪 ćwiczenia")
+        usd = _num(body, "usd", 100, 1_000_000)
+        n_tok = int(_num(body, "tokens", 1, 10, int)) if body.get("tokens") else 5
+        sol_usd = (await se.jup.prices([SOL_MINT])).get(SOL_MINT)
+        if not sol_usd:
+            raise ApiError("Brak ceny SOL – spróbuj za chwilę")
+        start = round(usd / sol_usd, 4)
+        s.db.update_user(uid, sol_paper_start=start)
+        se.paper_reset(uid)
+        s.db._q("DELETE FROM sol_equity WHERE tg_id = ? AND paper = 1", (uid,))
+        uu = s.db.get_user(uid)
+        per = int(start * 0.6 / n_tok * LAMPORTS)  # 60% salda w tokenach, reszta wolne SOL
+        bought = []
+        for t in await trending(s):
+            if len(bought) >= n_tok:
+                break
+            try:
+                _, dec = await se.token_info(t["mint"])
+                f = await se.execute(uu, "buy", t["mint"], per, decimals=dec)
+            except Exception:  # noqa: BLE001
+                continue
+            se.record(uid, None, None, "buy", t["mint"], f.sol, f.tokens, "filled", "🎭 konto pokazowe", True)
+            bought.append(t["symbol"] or short(t["mint"]))
+        return {"msg": f"🎭 Konto pokazowe: {start:g} SOL (≈ ${usd:,.0f}) na ćwiczeniach, kupione: "
+                       f"{', '.join(bought) or 'brak tras – tylko saldo'}".replace(",", " ", 1)}
     if act == "admin_copy_traders":
         if uid not in admin_ids(s):
             raise ApiError("Tylko dla administratora")

@@ -2574,3 +2574,28 @@ def test_watcher_polls_followed_wallets_on_fallback():
         task.cancel()
     asyncio.run(scenario())
     assert handled == [("A", "S1")]   # tylko kopiowany przez ludzi, laboratorium nie
+
+
+def test_admin_showcase_demo_account(tmp_path, monkeypatch):
+    from copybot.sol import api as API
+    from copybot.sol.parser import SOL_MINT
+    s, _, _ = ready(tmp_path)
+    s.sol.wallet(OWNER)
+
+    async def trending(s_):
+        return [{"mint": TOKEN, "symbol": "MEME"}]
+    monkeypatch.setattr(API, "trending", trending)
+
+    async def prices(mints):
+        return {SOL_MINT: 100.0}
+    s.sol.jup.prices = prices
+
+    async def steps(call):
+        st, j = await call(FRIEND, "/api/sol/action", {"action": "admin_showcase", "usd": 20000})
+        assert st == 400  # tylko admin
+        st, j = await call(OWNER, "/api/sol/action", {"action": "admin_showcase", "usd": 20000, "tokens": 1})
+        assert st == 200 and "MEME" in j["msg"]
+        u = s.db.get_user(OWNER)
+        assert u["sol_paper_start"] == 200.0 and not u["sol_live"]       # $20 000 / $100 = 200 SOL ćwiczeń
+        assert s.sol.paper(OWNER).get(TOKEN, 0) > 0                       # pozycja kupiona po cenie rynkowej
+    run(s, steps)
