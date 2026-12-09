@@ -22,7 +22,7 @@ sieć Solana ──► sol/watcher.py ──► sol/parser.py ──► sol/engi
 | `parser.py` | z transakcji odczytuje: kto, kupno/sprzedaż, token, ile SOL/USDC, jaki % salda |
 | `engine.py` | **serce kopiowania**: filtry (`guard_buy`), kwota (`buy_amount`), wykonanie (`execute`), ćwiczenia (`paper_*`), portfel wzorcowy tradera (`_reference`), wyniki |
 | `chain.py` | klienci sieci: RPC (Helius), Jupiter (wyceny, wymiany, limit zapytań), Raptor (druga droga – gdy Jupiter zajęty), DexScreener (ceny poza limitem Jupitera), PumpPortal, Jito (kilka regionów naraz) |
-| `lab.py` | 🧪 laboratorium traderów: kopia testowa w tle (czołówka + kopiowani) z opóźnieniem, ceną z chwili kopii i opłatami; wynik kopii, wejście/wyjście vs on, „cena ucieka”, rug pulle → werdykt 🏆/🧪/❌ dla autopilota |
+| `lab.py` | 🧪 laboratorium traderów (**wyłączone** – obciążało darmowy Helius; włącza zmienna `LAB_ENABLED=1`): kopia testowa w tle (czołówka + kopiowani) z opóźnieniem, ceną z chwili kopii i opłatami; wynik kopii, wejście/wyjście vs on, „cena ucieka”, rug pulle → werdykt 🏆/🧪/❌ dla autopilota |
 | `health.py` | 🩺 stan kopiowanych traderów: czy bot naprawdę kopiuje i dlaczego nie (pauza, flipper, brak handlu, straty, brak tras, pominięcia), Twój wynik na każdym |
 | `fastswap.py` | ⚡ szybka kopia na krzywej Pump.fun: instrukcja tradera z podmienionymi kontami, cena z krzywej, bez Jupitera (sprawdzone symulacją na sieci) |
 | `axiom.py` | pulpit w czacie, ręczne kupno/sprzedaż, **automatyczna sprzedaż** (`tpsl_job`: TP/SL, drabinka zysku, ruchomy stop, wyjście po czasie, ucieczka twórcy) |

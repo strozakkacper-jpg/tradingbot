@@ -445,7 +445,7 @@ async def state(s, u) -> dict:
         "watcher": {k: v for k, v in adm.watcher_status(s).items() if k in ("connected", "watched", "last_swap")},
         "last_leader_move": last_leader_move(s, uid),
         "default_amount": mode_txt(u["sol_buy_mode"], u["sol_buy"], u["sol_pct"], u["sol_mult"]),
-        "help": HELP, "glossary": GLOSSARY,
+        "help": HELP, "glossary": GLOSSARY, "lab_enabled": getattr(se, "lab", None) is not None,
     }
 
 

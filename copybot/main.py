@@ -80,8 +80,8 @@ async def post_init(app: Application):
         svc.sol.pump = PumpPortal(session)
         svc.sol.raptor = Raptor(session)
         svc.sol.jito = Jito(cfg.jito_url, session) if cfg.jito_url else None
-        if os.getenv("LAB_ENABLED", "1") != "0":
-            svc.sol.lab = sol_lab.Lab(svc)  # 🧪 laboratorium traderów (kopia testowa w tle)
+        if os.getenv("LAB_ENABLED", "0") == "1":  # 🧪 laboratorium wyłączone (9.12): obciążało Helius – włączysz LAB_ENABLED=1
+            svc.sol.lab = sol_lab.Lab(svc)
         app.bot_data.update(sol_session=session, sol_task=asyncio.create_task(sol_watcher.run()))
         log.info("Solana: RPC %s · Jupiter %s · %s", "Helius" if cfg.helius_api_key else "publiczny (wolniejszy)",
                  "z kluczem" if cfg.jupiter_api_key else "lite (bez klucza)",

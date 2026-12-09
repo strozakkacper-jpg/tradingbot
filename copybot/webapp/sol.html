@@ -679,7 +679,9 @@ let SAVED = null, SAVED_Q = '', SAVED_N = 40, SAVED_F = 'all', SCAN_T = null, SE
 let TR_VIEW = 'mine', LB = null, LB_P = 7, LB_SORT = 'score';
 try { LB_SORT = localStorage.getItem('lb_sort') || 'score'; } catch (e) {}
 function traders() {
-  const seg = `<div class="seg" style="margin:4px 0 12px">${[['mine', '👥 Moi'], ['lab', '🧪 Laboratorium'], ['lb', '🌍 Ranking']].map(([k, l]) => `<button class="${TR_VIEW === k ? 'on' : ''}" onclick="TR_VIEW='${k}';render();${k === 'lb' ? 'loadLB()' : k === 'lab' ? 'loadLab()' : ''}">${l}</button>`).join('')}</div>`;
+  if (TR_VIEW === 'lab' && !(S && S.lab_enabled)) TR_VIEW = 'mine';
+  const segs = [['mine', '👥 Moi traderzy']].concat(S && S.lab_enabled ? [['lab', '🧪 Laboratorium']] : [], [['lb', '🌍 Ranking top 100']]);
+  const seg = `<div class="seg" style="margin:4px 0 12px">${segs.map(([k, l]) => `<button class="${TR_VIEW === k ? 'on' : ''}" onclick="TR_VIEW='${k}';render();${k === 'lb' ? 'loadLB()' : k === 'lab' ? 'loadLab()' : ''}">${l}</button>`).join('')}</div>`;
   if (TR_VIEW === 'lb') return seg + lbHtml();
   if (TR_VIEW === 'lab') { if (!LAB) loadLab(); return seg + labHtml(); }
   if (!SAVED) loadSaved();
